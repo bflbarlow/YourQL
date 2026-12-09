@@ -10,6 +10,135 @@ This log uses the template defined in `AGENT_READ_FIRST.md` §4.4.
 
 <!-- Add new entries above this line -->
 
+## 2026-12-09 — Viz Pages (Reports): LLM-authored HTML/SQL + publishing to YourQL Online
+
+- **Change:** A new feature, **Viz Pages** — user-built, self-contained HTML
+  reports over a data source. Includes a pure `pkg/vizpages/` package (manifest
+  parse/validate, SQL marker extraction + `:name` binding, HTML assembly,
+  server-side JS syntax check, deterministic bundle + `bundle_hash`); a
+  `pkg/services` half (LLM-driven builder loop, query runner, single-file HTML /
+  bundle export, tags, inline "Edit with AI" chat); a frontend (`VizPageTab`,
+  `VizPagesView`, `components/vizpages/`); and an **opt-in publish** path that
+  uploads a bundle to YourQL Online (`pkg/services/online_*.go`,
+  `vizpage_publish.go`). A large, multi-surface feature that touches
+  LLM-authored SQL/HTML and a new outbound network path — hence this entry
+  (`AGENT_READ_FIRST.md` §4.2).
+
+- **Fundamental goal impact:** **Serves it — with new failure modes.** Viz
+  Pages do not touch the answer pipeline (separate silo, §1.7), so answer
+  accuracy is structurally unaffected. The feature is an "enhancer" in the §0
+  sense: it turns an answer into a reusable report. The risk is that the
+  *builder* (an LLM) authors SQL and HTML that could (a) escape the read-only
+  invariant, (b) run unsafe/broken JS in the viewer, or (c) leak data when
+  published.
+
+- **Risk category(ies):** Data safety, Data integrity, Answer delivery, User
+  trust, Regression, UX/Comfort.
+
+- **Failure mode(s):**
+  1. **Read-only escape.** The builder emits non-`SELECT` SQL (or a marker that
+     bypasses validation). *Mitigation:* every Viz Page query runs through the
+     same choke point as the answer pipeline — `ExecuteSQLWithParams` →
+     `engine.ValidateReadOnlySQL` — before any driver. There is no second
+     execution path (§0 absolute rule; not subject to trade-off).
+  2. **Unsafe/broken HTML/JS in the viewer.** Model-authored HTML could run
+     arbitrary script or throw at runtime. *Mitigation:* `write_html` validates
+     JavaScript syntax server-side (`pkg/vizpages/htmlcheck.go`) before storage;
+     the viewer runs the page in a sandboxed iframe; the bridge uses a nonce +
+     `event.source` trust check.
+  3. **Data exfiltration on publish.** A snapshot uploads the report's *real
+     rows* to YourQL Online. *Mitigation:* publishing is **opt-in** with an
+     explicit, plain-language consent step; snapshot-only in v1; no
+     credentials/DSNs/tokens ever enter a bundle (`data_source_id` is an opaque
+     integer reference, resolved server-side); visibility is access control,
+     not a residency guarantee (agreement §3). The bundle format is frozen and
+     reviewed by both teams.
+  4. **Credential leakage via the forensic logger.** The builder logs its LLM
+     rounds to `diagnostic_log` when detailed logging is on. *Mitigation:*
+     `redactCredentialsForDiag` scrubs high-confidence secrets before storage
+     (§3.5; see the companion entry below).
+  5. **Stale/blank report.** A chat edit re-renders without re-running queries,
+     showing stale data; or a build "succeeds" while nothing changed.
+     *Mitigation:* `GetVizPageDocument` refuses a stale run; the chat reports
+     "Updated" only when artifacts actually changed; the frontend re-runs
+     queries after an edit; a truncated (`finish_reason=length`) or no-op reply
+     is never accepted as a finished build.
+  6. **Regression to discussions.** The shared tag vocabulary and settings UI
+     touch existing conversation surfaces. *Mitigation:* additive tables
+     (`viz_page_*`, `tags`) and additive UI only; no change to existing columns.
+
+- **Reward:** Users can turn a one-off answer into a durable, interactive,
+  shareable report — the natural next step after "get the answer." The builder
+  + chat let non-SQL users author reports in natural language; export gives an
+  offline single-file HTML; opt-in publishing lets teams share snapshots.
+  Advances the secondary goals (appeal, comfort) without competing with answer
+  quality.
+
+- **Mitigations (summary):** read-only choke point preserved (no second path);
+  server-side JS validation + sandboxed viewer + nonce bridge; explicit publish
+  consent + snapshot-only + no credentials in bundles; credential redaction in
+  the forensic logger; staleness/no-op/truncation gates on builds and exports;
+  additive schema only.
+
+- **Decision:** Proceed. Additive and siloed from the answer pipeline; the one
+  absolute rule (§0 read-only) is preserved at the same choke point, and the
+  outbound path is opt-in, consented, and credential-free.
+
+## 2026-12-09 — Forensic (detailed) diagnostic logging + credential redaction
+
+- **Change:** A new **forensic** logger, distinct from the existing file-based
+  logger (2026-08-11). When enabled (Settings → Diagnostic Logging), it writes
+  every LLM HTTP request/response (raw bytes, via `diagTransport`), every
+  data-source query and its result data (`sql_execution.go`), and every Viz
+  Page builder round to the `diagnostic_log` table in the app's SQLite DB.
+  Writing is async (buffered channel + single writer goroutine); payloads are
+  capped. This entry also covers the **credential redaction** added to it.
+
+- **Fundamental goal impact:** **Preserves it.** Logging is observational and
+  off by default; it does not touch the query pipeline. The reward is
+  diagnosability ("send me your diagnostic dump").
+
+- **Risk category(ies):** Data safety, Regression, UX/Comfort.
+
+- **Failure mode(s):**
+  1. **Credential leak — the real risk.** The logger captures raw HTTP traffic.
+     Provider API keys normally ride in the `Authorization` header (not logged),
+     but some providers embed keys in the **URL query** (e.g. Google `?key=`),
+     and request/response **bodies** can contain keys or tokens. Unredacted,
+     this would persist secrets to disk — a §3.5 violation. *Mitigation:*
+     `redactCredentialsForDiag` scrubs high-confidence shapes (Bearer, `sk-`,
+     `yql_`/`yqr_`, `AIza`, `ghp_`/`github_pat_`, `AKIA`, `xox*`, URL
+     `key=`/`token=`/`secret=`/`password=`, credential JSON keys) from every
+     field before storage; covered by `TestRedactCredentialsForDiag`,
+     `TestRedactPreservesOrdinaryData`, and `TestDiagTransportRedactsSecrets`.
+  2. **Over-redaction / data loss.** A too-greedy matcher could scrub ordinary
+     data. *Mitigation:* patterns match exact key names and known secret
+     *shapes* only — never bare substrings like `key` — so `token_count`,
+     `monkey`, etc. survive (`TestRedactPreservesOrdinaryData`).
+  3. **Disk growth / DB bloat.** Unbounded logging fills the DB. *Mitigation:*
+     off by default; `ClearDiagnosticLog` + Export; per-record cap (4 MiB) and
+     summary/error caps; the queue drops (and counts) under pressure.
+  4. **Blocking the DB / recursion.** The single `models.DB` connection could
+     deadlock if logging wrote synchronously, or loop if a write error logged.
+     *Mitigation:* async single-writer; write errors are swallowed, never
+     re-logged.
+  5. **The logger is explicitly "record everything, including data."** This is
+     intended (forensic) but means payloads are sensitive. *Mitigation:*
+     default-off, user-controlled, local-only (never phoned home), and now
+     credential-redacted.
+
+- **Reward:** A complete, machine-readable (NDJSON) forensic trail — LLM
+  request/response, SQL, and result data — for diagnosing the exact failures
+  that are otherwise invisible (truncated tool calls, provider quirks, slow
+  local models). "Send me your diagnostic log" becomes actionable.
+
+- **Mitigations (summary):** default-off + async + capped; credential redaction
+  at the write boundary (§3.5) with tests; local-only storage; Export & Clear.
+
+- **Decision:** Proceed. Data capture is the point of the feature, so the
+  credential-redaction boundary is the control that keeps it within §3.5 — and
+  it is tested.
+
 ## 2026-08-18 — Engine/Agentic Loop Extraction Plan (pkg/engine/ black-boxing)
 
 - **Change:** A three-document plan (`FUNCTIONALITY_SILO_DEFINITIONS.md`,

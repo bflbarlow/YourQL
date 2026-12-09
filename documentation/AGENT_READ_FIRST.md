@@ -184,6 +184,9 @@ User Question → Discussion Engine → LLM Prompt → LLM API → LLM Response
 | **LLM Providers** | `llm_openai.go`, `llm_anthropic.go`, `llm_ollama.go`, `llm_local.go` | Provider-specific implementations. |
 | **Models** | `pkg/models/*.go` | Data structures, DB schema, migrations. |
 | **Frontend** | `frontend/src/` | Svelte 5 components. |
+| **Viz Pages (pure pkg)** | `pkg/vizpages/*.go` | Manifest parse/validate, SQL marker extraction + binding, HTML assembly + JS syntax check, deterministic bundle + `bundle_hash`, builder prompt/tools. Pure — no `models`/Wails imports (see §1.7). |
+| **Viz Page services** | `pkg/services/vizpage_*.go`, `pkg/services/vizpages.go` | LLM-driven builder loop, query runner, export (single-file HTML / bundle), tags, inline chat, asset registry, publish client. |
+| **Online integration** | `pkg/services/online_*.go`, `app_online.go` | Token store (OS keychain, opt-out), YourQL Online API client, account state, Viz Page publishing. |
 
 ### 1.3 The Agentic Tool-Calling Loop
 
@@ -338,6 +341,42 @@ and extend the `OutputHandler`/`QueryExecutor` interfaces in
 `pkg/engine/ports.go` rather than reaching back into services. Add a
 mock-based test in `pkg/engine/loop_test.go` for every new path.
 
+### 1.7 Viz Pages (Reports)
+
+A **Viz Page** is a user-built, self-contained HTML report over a data source
+— the "report" half of the product, and a distinct silo from the answer
+pipeline:
+
+- **`pkg/vizpages/` is a pure package** (like `pkg/engine/`): it parses and
+  validates the YAML manifest, extracts `:name` SQL markers, binds parameters,
+  assembles the served HTML, checks JavaScript syntax, and computes the
+  deterministic `bundle_hash`. It does **not** import `pkg/models`, Wails, or
+  `database/sql`.
+- **`pkg/services/vizpage_*.go`** owns the impure half: the LLM-driven builder
+  loop (`vizpage_builder.go`), the query runner, single-file HTML / bundle
+  export (`vizpage_export.go`), tags, the inline "Edit with AI" chat, and
+  publishing (`vizpage_publish.go`).
+- **The frontend** lives in `frontend/src/VizPageTab.svelte`,
+  `VizPagesView.svelte`, and `frontend/src/components/vizpages/`.
+
+**The read-only invariant still applies.** Every query a Viz Page runs is a
+`SELECT`/`WITH` statement validated by the same choke point as the answer
+pipeline (`ExecuteSQLWithParams` → `engine.ValidateReadOnlySQL`). A Viz Page
+can never write to a data source.
+
+**Two parameter layers (do not conflate).** *Query Parameters* (`parameters:`
+in the manifest) are bound into SQL as `:name` placeholders — they limit data
+at the source. *Client-side filters* are built inside the page HTML over rows
+the page already received. The top parameter bar is for Query Parameters only;
+there is no `filters:` block in the manifest.
+
+**Publishing to YourQL Online is opt-in and snapshot-only in v1.** The desktop
+uploads a deterministic zip (`BuildVizPageBundle`) carrying the source
+artifacts and — when `includeData=true` — the report's real rows (`data.json`)
+plus the pre-assembled `document.html`. `bundle_hash` (over `yaml`+`sql`+`html`
+only) is the idempotency key. The wire contract is
+`YOURQL_ONLINE_LOCAL_AGREEMENT.md`.
+
 ---
 
 ## 2. Wails-Specific Best Practices
@@ -459,6 +498,14 @@ All application data is stored in `~/.yourql/yourql.db`. Tables, as of
 | `app_settings` | Key-value: theme, accent, scale |
 | `discussion_defaults` | Key-value: defaults applied to new discussions |
 | `agent_loop_config` | Key-value: user overrides for agentic-loop prompts/tool descriptions |
+| `viz_pages` | Viz Page definitions (name, tags, manifest JSON, source artifacts, `bundle_hash`) |
+| `viz_page_runs` | Last run per page (payload JSON, timing, `bundle_hash`) |
+| `viz_page_publications` | Publish history to YourQL Online (remote id, visibility, status) |
+| `viz_page_chat_messages` | Inline "Edit with AI" chat threads per page |
+| `viz_page_parameters` | Page-level query parameters |
+| `viz_page_assets` | Bundled library assets (sha256-named) |
+| `tags`, `viz_page_tags`, `conversation_tags` | Shared tag vocabulary (viz pages + discussions) |
+| `diagnostic_log` | Forensic detailed-logging records (LLM/DB traffic) when enabled — see §3.5 |
 | `schema_migrations` | Migration tracking |
 
 **Table and column descriptions are not separate tables.** They live as JSON
@@ -475,6 +522,17 @@ existing data that depends on the current schema.
 - API keys and database passwords are stored in `yourql.db` (plaintext at rest,
   but the file is local-only).
 - **Never log API keys or passwords.** Check any new `slog` or `log` calls.
+- **The detailed (forensic) logger redacts credentials.** When Diagnostic
+  Logging is on, LLM/DB traffic is captured to the `diagnostic_log` table — but
+  every field is scrubbed of high-confidence credential shapes (Bearer tokens,
+  API keys, `yql_`/`yqr_` tokens, URL `key=`/`token=` params, credential JSON
+  keys) *before* it is stored (`redactCredentialsForDiag` in
+  `pkg/services/diagnostic_log.go`). Never add a log sink that bypasses it.
+- **Online tokens live in the OS keychain** (`pkg/services/online_tokenstore*.go`),
+  with a macOS opt-out that falls back to plaintext `app_settings`
+  (`online_keychain_enabled`). `yql_`/`yqr_` tokens are never logged, never
+  exported, and never placed in a published bundle. `GetOnlineAccount()` trusts
+  the cached profile and does not read the keychain on the hot path.
 - No telemetry, no analytics, no phoning home.
 - **All queries against a data source — exploration and final alike — are
   strictly read-only.** See the Data Source Read-Only Invariant in §0. This
@@ -727,6 +785,10 @@ When changing database-related code, test with:
 | Chat view | `frontend/src/ConversationView.svelte` |
 | Settings view | `frontend/src/SettingsView.svelte` |
 | Charts | `frontend/src/VizChart.svelte` |
+| Viz Pages (pure package) | `pkg/vizpages/` (`bundle.go` `BundleHash`, `validate.go`, `assemble.go`, `builder.go`) |
+| Viz Page services | `pkg/services/vizpage_builder.go`, `vizpage_export.go`, `vizpages.go` |
+| Online API client / account | `pkg/services/online_client.go`, `online_account.go`, `online_tokenstore*.go` |
+| Viz Page UI | `frontend/src/VizPageTab.svelte`, `VizPagesView.svelte`, `components/vizpages/` |
 | App data storage | `~/.yourql/yourql.db` |
 
 ### Common Patterns
