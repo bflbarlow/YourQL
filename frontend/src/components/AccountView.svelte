@@ -1,13 +1,13 @@
 <script>
-  // Account tab — YourQL Online connection (token paste, agreement R2).
-  // The token is created on the web, pasted here, and stored in the OS keychain
-  // (falling back to app_settings). It is never returned to the UI.
+  // AccountView — YourQL Online connection. Reached from the main sidebar
+  // (under Settings), not from the Settings tabs. The stored token is never
+  // returned to the UI.
   import {
     GetOnlineAccount, VerifyOnlineToken, SignInOnline, CancelOnlineSignIn, SignOutOnline,
-    OpenOnlineTokenPage, SetOnlineBaseURL, GetOnlineKeychainSettings, SetOnlineKeychainEnabled
-  } from '../../../../wailsjs/go/main/App.js'
-  import { EventsOn } from '../../../../wailsjs/runtime/runtime.js'
-  import { confirm } from '../../../lib/confirm.svelte.js'
+    OpenOnlineTokenPage, GetOnlineKeychainSettings, SetOnlineKeychainEnabled
+  } from '../../wailsjs/go/main/App.js'
+  import { EventsOn } from '../../wailsjs/runtime/runtime.js'
+  import { confirm } from '../lib/confirm.svelte.js'
 
   let account = $state({ connected: false })
   let tokenInput = $state('')
@@ -15,10 +15,6 @@
   let signingIn = $state(false)
   let status = $state('') // '' | 'verified' | 'error'
   let errorMsg = $state('')
-
-  let showAdvanced = $state(false)
-  let baseUrlInput = $state('')
-  let baseUrlStatus = $state('')
 
   let keychainAvailable = $state(false)
   let keychainEnabled = $state(true)
@@ -29,7 +25,6 @@
   async function loadAccount() {
     try {
       account = (await GetOnlineAccount()) || { connected: false }
-      baseUrlInput = account?.base_url || ''
       const ks = await GetOnlineKeychainSettings()
       keychainAvailable = !!ks?.available
       keychainEnabled = !!ks?.enabled
@@ -112,20 +107,9 @@
       errorMsg = String(e)
     }
   }
-
-  async function handleSaveBaseUrl() {
-    baseUrlStatus = ''
-    try {
-      await SetOnlineBaseURL(baseUrlInput.trim())
-      baseUrlStatus = 'Saved'
-      await loadAccount()
-    } catch (e) {
-      baseUrlStatus = String(e)
-    }
-  }
 </script>
 
-<div class="account-tab">
+<div class="account-view">
   <section class="card">
     <h3>YourQL Online</h3>
     {#if account?.connected}
@@ -181,33 +165,10 @@
       {#if keychainError}<p class="err">{keychainError}</p>{/if}
     </section>
   {/if}
-
-  <section class="card">
-    <h3>What connecting enables</h3>
-    <p class="hint">
-      Publishing and sharing Viz Pages. Your local data never leaves this machine except when you
-      explicitly publish a report. A <strong>snapshot</strong> publish uploads that report's data
-      (its result rows) to YourQL Online; <em>private</em> controls who can open it, not where the
-      data is stored.
-    </p>
-  </section>
-
-  <section class="card">
-    <button class="link" onclick={() => (showAdvanced = !showAdvanced)}>
-      {showAdvanced ? '▾' : '▸'} Service URL (advanced)
-    </button>
-    {#if showAdvanced}
-      <div class="row">
-        <input type="text" bind:value={baseUrlInput} placeholder="https://yourql.app" />
-        <button class="btn" onclick={handleSaveBaseUrl}>Save</button>
-      </div>
-      {#if baseUrlStatus}<p class="meta">{baseUrlStatus}</p>{/if}
-    {/if}
-  </section>
 </div>
 
 <style>
-  .account-tab { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
+  .account-view { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
   .card {
     border: 1px solid var(--border-primary);
     border-radius: 8px;

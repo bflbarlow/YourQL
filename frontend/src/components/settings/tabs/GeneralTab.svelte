@@ -384,21 +384,6 @@
     </div>
   </div>
 
-  <!-- Minimalist Mode -->
-  <div class="form-card">
-    <h4>Minimalist Mode</h4>
-    <p class="card-hint">Focus on the question and the answer. Hides sidebar, toolbar, metadata, and extra buttons across the entire application.</p>
-    <div class="checkbox-group">
-      <label>
-        <input type="checkbox" checked={minimalist} onchange={(e) => onMinimalistChange(e.target.checked)} />
-        Enable minimalist mode
-      </label>
-      <p class="hint">
-        You can also toggle with <kbd>⌘⇧M</kbd> (macOS) / <kbd>Ctrl⇧M</kbd> (Windows/Linux).
-      </p>
-    </div>
-  </div>
-
   <!-- Advanced Toggles -->
   <div class="form-card">
     <h4>Advanced</h4>
@@ -636,10 +621,6 @@
   .hint {
     color: var(--text-tertiary); font-size: var(--font-xs);
     margin: var(--space-2xs) 0 0;
-  }
-  kbd {
-    background: var(--bg-secondary); padding: 1px 5px; border-radius: 3px;
-    border: 1px solid var(--border-primary); font-size: var(--font-2xs);
   }
   .accent-warning {
     color: #f57c00; font-size: var(--font-sm); margin-top: var(--space-md);

@@ -3,6 +3,7 @@
   import { ProcessUserMessage, CancelProcessing } from '../wailsjs/go/main/App.js'
   import { createDefaultConversation } from './lib/api.js'
   import SettingsView from './components/settings/SettingsView.svelte'
+  import AccountView from './components/AccountView.svelte'
   import VizChart from './VizChart.svelte'
   import { getChartConfig, getSqlFromMessage } from './lib/format.js'
   import { createStreamStore, attachAutoScroll } from './lib/stream.svelte.js'
@@ -208,6 +209,7 @@
     <div class="mm-nav-popover" role="menu">
       <button class="mm-nav-row" onclick={() => navigateTo('discussions')}>Discussions</button>
       <button class="mm-nav-row" onclick={() => navigateTo('settings')}>Settings</button>
+      <button class="mm-nav-row" onclick={() => navigateTo('account')}>Account</button>
       <button class="mm-nav-row" onclick={() => navigateTo('about')}>About</button>
       <div class="mm-nav-divider"></div>
       <button class="mm-nav-row mm-nav-row--danger" onclick={onExit}>Exit minimal mode</button>
@@ -411,6 +413,12 @@
       minimalist={true}
       onMinimalistChange={(enabled) => { if (!enabled) onExit() }}
     />
+
+  {:else if currentView === 'account'}
+    <!-- ===== Account View ======================================== -->
+    <div class="mm-account">
+      <AccountView />
+    </div>
 
   {:else if currentView === 'about'}
     <!-- ===== About View ========================================== -->

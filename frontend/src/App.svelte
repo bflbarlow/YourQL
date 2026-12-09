@@ -28,8 +28,9 @@
     GetAppSetting, SetAppSetting
   } from '../wailsjs/go/main/App.js'
   import { createDefaultConversation } from './lib/api.js'
-  import { MessageSquare, Settings, X, Search, ChevronRight, ChevronLeft, Plus, Info, Pin, PinOff, Tag, BarChart3 } from 'lucide-svelte'
+  import { MessageSquare, Settings, X, Search, ChevronRight, ChevronLeft, Plus, Info, Pin, PinOff, Tag, BarChart3, UserRound } from 'lucide-svelte'
   import SettingsView from './components/settings/SettingsView.svelte'
+  import AccountView from './components/AccountView.svelte'
   import ConversationView from './ConversationView.svelte'
   import MinimalistView from './MinimalistView.svelte'
   import VizPagesView from './VizPagesView.svelte'
@@ -479,8 +480,6 @@
   }
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
-
 {#if minimalist}
   <MinimalistView
     initialView={activeView === 'settings' ? 'settings' : activeView === 'about' ? 'about' : activeView === 'discussions' ? 'discussions' : 'discussion'}
@@ -551,6 +550,17 @@
       </button>
 
       <button
+        class="nav-item {activeView === 'account' ? 'active' : ''}"
+        onclick={() => activeView = 'account'}
+        title="Account"
+      >
+        <span class="nav-icon"><UserRound size={18} /></span>
+        {#if !sidebarCollapsed}
+          <span>Account</span>
+        {/if}
+      </button>
+
+      <button
         class="nav-item {activeView === 'about' ? 'active' : ''}"
         onclick={() => activeView = 'about'}
         title="About"
@@ -562,22 +572,6 @@
       </button>
     </nav>
 
-    <div class="sidebar-footer">
-      {#if sidebarCollapsed}
-        <button
-          class="btn-minimal-mode btn-minimal-mode-icon"
-          onclick={() => setMinimalist(true)}
-          type="button"
-          title="Minimal Mode"
-        >
-          ◐
-        </button>
-      {:else}
-        <button class="btn-minimal-mode" onclick={() => setMinimalist(true)} type="button">
-          ◐ Minimal Mode
-        </button>
-      {/if}
-    </div>
   </aside>
 
   <main class="main-content">
@@ -756,6 +750,15 @@
         {minimalist}
         onMinimalistChange={setMinimalist}
       />
+    {:else if activeView === 'account'}
+      <div class="view-container">
+        <div class="view-header">
+          <h2>Account</h2>
+        </div>
+        <div class="view-body">
+          <AccountView />
+        </div>
+      </div>
     {:else if activeView === 'about'}
       <div class="about-view">
         <div class="about-content">
@@ -1056,33 +1059,6 @@
     display: none;
   }
 
-  .sidebar-footer {
-    padding: var(--space-2xl) var(--space-4xl);
-    border-top: 1px solid var(--border-primary);
-  }
-
-  .btn-minimal-mode {
-    width: 100%;
-    padding: var(--space-lg) 0;
-    border: none;
-    border-radius: var(--radius-md);
-    background: var(--color-accent-light);
-    color: var(--color-accent);
-    font-size: var(--font-md);
-    font-weight: 500;
-    cursor: pointer;
-    transition: background 0.2s ease;
-  }
-  .btn-minimal-mode:hover {
-    background: var(--color-accent-hover);
-    color: #ffffff;
-  }
-  .btn-minimal-mode-icon {
-    padding: var(--space-xl) 0;
-    font-size: var(--font-3xl);
-    font-weight: 400;
-  }
-
   .main-content {
     flex: 1;
     background: var(--bg-primary);
@@ -1103,6 +1079,11 @@
     height: 100%;
     display: flex;
     flex-direction: column;
+  }
+  .view-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: var(--space-6xl) var(--space-7xl);
   }
 
   .view-header {
@@ -1527,7 +1508,7 @@
   .about-section li strong { color: var(--text-primary); font-weight: 600; }
 
   @media print {
-    .sidebar, .sidebar-footer, .sidebar-nav, .sidebar-header,
+    .sidebar, .sidebar-nav, .sidebar-header,
     .view-header, .view-header-actions,
     :global(.overlay), .error-banner { display: none !important; }
     .main-content { width: 100% !important; }

@@ -8,7 +8,6 @@
   import GeneralTab from './tabs/GeneralTab.svelte'
   import AgentLoopTab from './tabs/AgentLoopTab.svelte'
   import AppDbTab from './tabs/AppDbTab.svelte'
-  import AccountTab from './tabs/AccountTab.svelte'
   import './settings.css'
 
   let {
@@ -65,12 +64,6 @@
     >
       General
     </button>
-    <button
-      class="tab-btn {activeSettingsTab === 'account' ? 'active' : ''}"
-      onclick={() => activeSettingsTab = 'account'}
-    >
-      Account
-    </button>
     {#if agentLoopEnabled}
       <button
         class="tab-btn {activeSettingsTab === 'agentloop' ? 'active' : ''}"
@@ -109,8 +102,6 @@
       <AgentLoopTab />
     {:else if activeSettingsTab === 'appdb'}
       <AppDbTab />
-    {:else if activeSettingsTab === 'account'}
-      <AccountTab />
     {/if}
   </div>
 </div>
