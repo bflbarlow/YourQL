@@ -147,6 +147,10 @@ var credentialRedactors = []credentialRedactor{
 	{regexp.MustCompile(`(?i)("(?:api[_-]?key|apikey|x-api-key|access[_-]?token|refresh[_-]?token|client[_-]?secret|secret|password|authorization|auth[_-]?token|token)"\s*:\s*")[^"]*(")`), "$1[REDACTED]$2"},
 	// URL query parameters that carry secrets.
 	{regexp.MustCompile(`(?i)([?&](?:key|api[_-]?key|apikey|access[_-]?token|refresh[_-]?token|token|secret|password)=)[^&\s"\\]+`), "$1[REDACTED]"},
+	// OAuth form-encoded grant secrets (application/x-www-form-urlencoded):
+	// code=, code_verifier=, code_challenge=. The bare values have no known
+	// prefix, so match the parameter name at the start or after &/? only.
+	{regexp.MustCompile(`(?i)((?:^|[&?])(?:code|code_verifier|code_challenge)=)[A-Za-z0-9._~\-]{16,}`), "$1[REDACTED]"},
 	// A raw Authorization header line.
 	{regexp.MustCompile(`(?i)(authorization\s*[:=]\s*)(?:bearer\s+)?\S+`), "$1[REDACTED]"},
 	// Known token prefixes.

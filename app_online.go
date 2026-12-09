@@ -41,8 +41,37 @@ func (a *App) GetOnlineAccount() (map[string]any, error) {
 	return onlineStateMap(state), nil
 }
 
-// SignOutOnline clears all local online credentials. Emits onlineAccountChanged.
+// SignInOnline runs the interactive OAuth (PKCE) sign-in flow. It opens the
+// system browser and blocks until the loopback redirect completes, the user
+// cancels (CancelOnlineSignIn), or it times out. On success it stores the tokens
+// + account profile and emits onlineAccountChanged.
+func (a *App) SignInOnline() (map[string]any, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Minute)
+	defer cancel()
+	state, err := services.StartOnlineSignIn(ctx, func(authURL string) {
+		runtime.BrowserOpenURL(a.ctx, authURL)
+	})
+	if err != nil {
+		a.emitOnlineAccountChanged()
+		return nil, err
+	}
+	a.emitOnlineAccountChanged()
+	return onlineStateMap(state), nil
+}
+
+// CancelOnlineSignIn aborts an in-progress interactive sign-in, if any.
+func (a *App) CancelOnlineSignIn() error {
+	services.CancelOnlineSignIn()
+	return nil
+}
+
+// SignOutOnline revokes the refresh token (best-effort) and clears all local
+// online credentials. Emits onlineAccountChanged.
 func (a *App) SignOutOnline() error {
+	ctx, cancel := context.WithTimeout(a.ctx, 10*time.Second)
+	defer cancel()
+	// Best-effort server-side revoke; sign-out must succeed even if offline.
+	_ = services.RevokeOnlineTokens(ctx)
 	if err := services.SignOutOnline(); err != nil {
 		return err
 	}

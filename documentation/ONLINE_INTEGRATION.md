@@ -59,10 +59,11 @@ format for publishing), `documentation/enhancements/VIZ_PAGES.md` §11
 
 - Password storage in the desktop app (we will never collect the user's
   password).
-- An OAuth/PKCE or device-code **sign-in** flow. v1 uses a pasted API token
-  (receive spec R2). Interactive sign-in is *deferred*, not removed (§3.2).
-- Token **refresh** machinery. A v1 token is long-lived and revocable, so there
-  is nothing to refresh; `401` means "revoked/bad", not "expired" (§3.3).
+- An OAuth/PKCE or device-code **sign-in** flow — **later added** (§3.2:
+  OAuth 2.0 Authorization Code + PKCE). Token paste remains the fallback.
+- Token **refresh** machinery — **later added** for interactive sign-in (rotating
+  refresh token, refresh-on-401; §3.3). Paste-only installs still have nothing
+  to refresh.
 - Multi-account / account switching (single active account for v1).
 - End-to-end encrypted sync (future; out of scope here).
 - Replacing the local SQLite as the source of truth for local data.
@@ -109,9 +110,11 @@ Local data flow is unchanged: `models.DB` is still the only local store (§3.1 o
 These keys live in the existing `app_settings` table (key/value), matching
 `VIZ_PAGES.md` §11.4, and avoid a new table.
 
-**Deliberately unused in v1** (kept only as a documented seam for a future
-interactive flow): `yourql_web_refresh_token`, `yourql_web_token_expiry`. A
-long-lived, revocable token needs neither a refresh loop nor an expiry key.
+**Live with interactive sign-in** (`YOURQL_ONLINE_LOCAL_LOGIN.md`):
+`yourql_web_refresh_token` (a rotating `yqr_...` token) and
+`yourql_web_token_expiry` (an RFC 3339 hint used for proactive refresh). Both
+are absent for a token-paste install (a pasted token is not refreshable) and are
+populated only by the interactive flow.
 
 ### 3.2 How the token is obtained (v1 primary: paste)
 
@@ -129,18 +132,19 @@ The desktop never mints tokens and never collects a password. The v1 flow is:
 Suggested desktop copy: *"YourQL Online uses access tokens. Create one on the
 web, then paste it here. You can revoke it any time."*
 
-**Future, optional — interactive sign-in.** Interactive sign-in is *deferred*,
-not removed (receive spec R2). If the service later adds an OAuth/PKCE or
-device-code endpoint, it becomes a *token-minting convenience* in front of the
-same token table; the receive contract does not change, and the `tokenStore`
-seam (§4) is where it would plug in. **Do not build PKCE, a loopback server,
-`state`, device-code polling, or refresh rotation for v1.** A proposed shape for
-that future flow (PKCE + loopback, with the endpoints the Online team would need)
-is written up as a suggestion for them in
-`documentation/INTERACTIVE_SIGNIN_SUGGESTION.md` — advisory only, no v1 impact.
-The agreed shape (endpoint contract, data model, both sides' steps) is now in
-**`documentation/YOURQL_ONLINE_LOCAL_LOGIN.md`**, and Online's review of the
-suggestion is in `YOURQL_LOCAL_INTERACTIVE_SIGNIN_REVIEW.md`.
+**Interactive sign-in (implemented, additive to paste).** The Account tab shows
+**Sign in with YourQL Online** (primary) *and* the paste affordance
+(secondary/advanced). Sign-in is OAuth 2.0 Authorization Code + PKCE (S256) with
+a loopback redirect, per the frozen contract in
+**`documentation/YOURQL_ONLINE_LOCAL_LOGIN.md`**: the desktop opens the system
+browser, captures the `code` on a one-shot `127.0.0.1` listener, verifies
+`state`, and exchanges it at `POST /oauth/token` for a `yql_...` access token
+(1 h) plus a rotating `yqr_...` refresh token. The access token is an ordinary
+row in the same `api_tokens` table, so `/api/v1/*`, the scopes, and the token
+guard are unchanged and paste keeps working. The original advisory sketch is
+`documentation/INTERACTIVE_SIGNIN_SUGGESTION.md`; Online's review is
+`YOURQL_LOCAL_INTERACTIVE_SIGNIN_REVIEW.md`. The desktop client lives in
+`pkg/services/online_login.go` (+ `loopback.go`).
 
 **Explicitly not doing:** collecting the user's email/password in the desktop
 app. Any password form belongs on the website, not here.
@@ -149,14 +153,17 @@ app. Any password form belongs on the website, not here.
 
 - **Verify on paste**: `GET /api/v1/me` must succeed before we store the token;
   a bad token is rejected at the point of entry with a clear message.
-- **`401` → clear, prompt to re-paste.** With a non-expiring token, `401` means
-  revoked/bad, *not* "expired". We do **not** attempt a refresh; we clear the
-  stored token, emit `onlineAccountChanged {connected:false}`, and the UI shows
-  "Your token is no longer valid — paste a new one."
-- **Sign-out / Disconnect**: clear all `yourql_web_*` keys locally. Optionally
-  deep-link the user to the web Account page to revoke server-side (the web UI
-  owns revocation; there is no desktop revoke endpoint in v1). Local data is
-  untouched.
+- **`401` → refresh once, then clear.** For an interactive sign-in (a refresh
+  token is present) the first `401` triggers a single-flight refresh
+  (`grant_type=refresh_token`) and the call is retried; a token within 60 s of
+  expiry is refreshed proactively through the same guard. If the refresh is
+  rejected `invalid_grant`, the tokens are cleared and the UI shows "Sign in
+  again" (and emits `onlineAccountChanged {connected:false}`). For a paste-only
+  install (no refresh token) a `401` means revoked/bad: clear and prompt to
+  re-paste, with **no** refresh attempt.
+- **Sign-out / Disconnect**: best-effort `POST /oauth/revoke` (the refresh
+  token), then clear all `yourql_web_*` keys locally. A deep link to the web
+  Account page remains for token revocation. Local data is untouched.
 - **Offline**: if the service is unreachable, keep the token; surface a "can't
   reach YourQL Online" state. Never block core app features.
 
@@ -248,13 +255,14 @@ Keep bindings **small, typed delegators** (§2.1) — no `*http.Client`,
 |---|---|---|
 | `VerifyOnlineToken(token string) (map[string]any, error)` | `{email, name, organization:{id,name,slug}, scopes}` | Validate a pasted token via `/api/v1/me`; on success store it. |
 | `GetOnlineAccount() (map[string]any, error)` | `{connected, email, name, organization:{id,name,slug}, scopes, verified_at}` | Current state for the UI. Never returns the token. |
-| `SignOutOnline() error` | — | Clear all `yourql_web_*` keys locally. |
+| `SignInOnline() (map[string]any, error)` | `{connected, email, name, organization, scopes}` | Run the interactive PKCE flow: open the system browser, wait for the loopback redirect, store the tokens + profile. Blocks until done / cancelled / timed out. |
+| `CancelOnlineSignIn() error` | — | Abort an in-progress interactive sign-in. |
+| `SignOutOnline() error` | — | Revoke the refresh token (best-effort) and clear all `yourql_web_*` keys locally. |
 | `OpenOnlineTokenPage() error` | — | Open `<yourql_web_url>/account` in the system browser (deep link to token creation). |
 | `SetOnlineBaseURL(url string) error` | — | Advanced/self-host; validates `https`. |
 
-> Removed for v1 (kept only as future seams): `SignInOnline`,
-> `CancelOnlineSignIn`, `RefreshOnlineAccount`. There is no browser-launched flow
-> and no refresh.
+> There is deliberately **no** `RefreshOnlineAccount` binding: refresh is internal
+> (single-flight, on `401` / near expiry), so the UI never drives it.
 
 Publishing bindings (`PublishVizPage`, etc., per `VIZ_PAGES.md` §11) call
 `OnlineClient` internally and return a **plain error string** on failure, so the
@@ -277,9 +285,11 @@ existing tab pattern (load state on mount, call bindings, show inline status).
 
 Contents:
 
-- **Not connected**: the token-paste affordance — a field, a **Verify** button,
-  and a **Create a token** button that calls `OpenOnlineTokenPage()`. Copy:
-  *"Create a token on yourql.example.com → paste it below."*
+- **Not connected**: a **Sign in with YourQL Online** button (primary; calls
+  `SignInOnline()`, showing a "Waiting for your browser…" state with a **Cancel**
+  button that calls `CancelOnlineSignIn()`), then an **or paste a token**
+  affordance — a field, a **Verify** button, and a **Create a token** button that
+  calls `OpenOnlineTokenPage()`.
 - **Connected**: email + workspace/organization + scopes; a **Disconnect**
   button (confirm — it's a session-ending action, per §3.9) plus a link to the
   web Account page to revoke server-side.
@@ -489,8 +499,8 @@ The Online receive spec answered the questions this plan originally raised:
 | `yourql_web_url` | no | Online base URL (default hosted). |
 | `yourql_web_api_token` | **yes** | The `yql_...` API token (Bearer). Created in the web UI, pasted here. |
 | `yourql_web_account` | no | Profile JSON (id, email, name, organization, role, scopes). |
-| `yourql_web_refresh_token` | **unused in v1** | Reserved seam for a future interactive flow. |
-| `yourql_web_token_expiry` | **unused in v1** | Reserved seam for a future interactive flow. |
+| `yourql_web_refresh_token` | **yes** | Rotating `yqr_...` refresh token; set only by interactive sign-in. |
+| `yourql_web_token_expiry` | no | RFC 3339 access-token expiry hint (proactive refresh). |
 
 `yourql_web_api_token` (and any future secret) is **excluded from every export
 and log**.

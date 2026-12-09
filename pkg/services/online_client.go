@@ -417,3 +417,121 @@ func (c *OnlineClient) PublishBundle(ctx context.Context, bundleHash, filename s
 		Status:     status,
 	}, nil
 }
+
+// ---- OAuth 2.0 (interactive sign-in; YOURQL_ONLINE_LOCAL_LOGIN.md §4.3) ----
+
+// TokenResponse is the POST /oauth/token success payload (RFC 6749 §5.1).
+// The access token is an ordinary yql_... api_tokens value.
+type TokenResponse struct {
+	AccessToken  string `json:"access_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int    `json:"expires_in"`
+	RefreshToken string `json:"refresh_token"`
+	Scope        string `json:"scope"`
+}
+
+// ExpiresAt is the absolute access-token expiry (zero when the server omits one).
+func (t *TokenResponse) ExpiresAt() time.Time {
+	if t.ExpiresIn <= 0 {
+		return time.Time{}
+	}
+	return time.Now().UTC().Add(time.Duration(t.ExpiresIn) * time.Second)
+}
+
+// OAuthToken posts a form-encoded grant to POST /oauth/token.
+func (c *OnlineClient) OAuthToken(ctx context.Context, form url.Values) (*TokenResponse, error) {
+	body := form.Encode()
+	resp, err := c.request(ctx, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/oauth/token", strings.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		if c.UA != "" {
+			req.Header.Set("User-Agent", c.UA)
+		}
+		return req, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	var tok TokenResponse
+	if err := decodeOAuth(resp, &tok); err != nil {
+		return nil, err
+	}
+	return &tok, nil
+}
+
+// OAuthRevoke posts a token to POST /oauth/revoke (RFC 7009; best-effort,
+// always 200 and idempotent).
+func (c *OnlineClient) OAuthRevoke(ctx context.Context, token, hint string) error {
+	form := url.Values{"token": {token}}
+	if hint != "" {
+		form.Set("token_type_hint", hint)
+	}
+	body := form.Encode()
+	resp, err := c.request(ctx, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/oauth/revoke", strings.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Accept", "application/json")
+		if c.UA != "" {
+			req.Header.Set("User-Agent", c.UA)
+		}
+		return req, nil
+	})
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, resp.Body)
+	return nil
+}
+
+// decodeOAuth decodes a /oauth/token response, mapping RFC 6749 errors (which
+// are the flat {"error","error_description"} shape, NOT the app envelope).
+func decodeOAuth(resp *http.Response, out any) error {
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if resp.StatusCode >= 400 {
+		return parseOAuthError(resp.StatusCode, b)
+	}
+	if out != nil && len(bytes.TrimSpace(b)) > 0 {
+		if err := json.Unmarshal(b, out); err != nil {
+			return &OnlineError{Code: OnlineErrServer, Status: resp.StatusCode, Message: "unexpected response: " + err.Error()}
+		}
+	}
+	return nil
+}
+
+// parseOAuthError maps an RFC 6749 error body into the OnlineError taxonomy:
+// invalid_grant / invalid_client ⇒ unauthenticated; invalid_request /
+// invalid_scope ⇒ validation_failed (YOURQL_ONLINE_LOCAL_LOGIN.md §10).
+func parseOAuthError(status int, body []byte) *OnlineError {
+	var e struct {
+		Error       string `json:"error"`
+		Description string `json:"error_description"`
+	}
+	_ = json.Unmarshal(body, &e)
+	code := codeForStatus(status)
+	switch e.Error {
+	case "invalid_grant", "invalid_client", "unauthorized_client":
+		code = OnlineErrUnauthenticated
+	case "invalid_request", "invalid_scope", "unsupported_grant_type":
+		code = OnlineErrValidationFailed
+	}
+	msg := e.Description
+	if msg == "" {
+		msg = e.Error
+	}
+	if msg == "" {
+		msg = strings.TrimSpace(string(body))
+	}
+	if msg == "" {
+		msg = http.StatusText(status)
+	}
+	return &OnlineError{Code: code, Status: status, Message: msg}
+}

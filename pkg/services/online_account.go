@@ -15,10 +15,21 @@ const (
 	SettingOnlineToken   = "yourql_web_api_token"
 	SettingOnlineAccount = "yourql_web_account"
 
+	// SettingOnlineRefreshToken is the interactive-flow (PKCE) refresh token
+	// (YOURQL_ONLINE_LOCAL_LOGIN.md §8). Empty for token-paste installs.
+	SettingOnlineRefreshToken = "yourql_web_refresh_token"
+	// SettingOnlineTokenExpiry is the RFC 3339 access-token expiry hint. Not a
+	// secret; kept in app_settings rather than the keychain.
+	SettingOnlineTokenExpiry = "yourql_web_token_expiry"
+
 	// SettingOnlineKeychainEnabled opts out of OS-keychain token storage
 	// (default true). "false" stores the token in app_settings instead.
 	SettingOnlineKeychainEnabled = "online_keychain_enabled"
 )
+
+// onlineSecretKeys are the credential keys that follow the keychain ⇄
+// app_settings choice together (see SetOnlineKeychainEnabled).
+var onlineSecretKeys = []string{SettingOnlineToken, SettingOnlineRefreshToken}
 
 // OnlineAccountState is the non-secret account view handed to the UI. It never
 // contains the token.
@@ -80,13 +91,21 @@ func storeOnlineToken(token string) error {
 	return tokenStore().Set(SettingOnlineToken, token)
 }
 
-// ClearOnlineToken removes the stored token and the cached account profile.
+// ClearOnlineToken removes every stored credential (access + refresh token,
+// expiry hint) and the cached account profile.
 func ClearOnlineToken() error {
-	// Clear the cached profile first so the UI reflects sign-out even if the
+	// Clear the cached profile first so the UI reflects sign-out even if a
 	// keychain delete needs user interaction (or otherwise fails).
 	profileErr := SetAppSetting(SettingOnlineAccount, "")
-	if err := tokenStore().Delete(SettingOnlineToken); err != nil {
-		return err
+	var firstErr error
+	for _, key := range onlineSecretKeys {
+		if err := tokenStore().Delete(key); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	_ = SetAppSetting(SettingOnlineTokenExpiry, "")
+	if firstErr != nil {
+		return firstErr
 	}
 	return profileErr
 }
@@ -103,6 +122,10 @@ func VerifyOnlineToken(ctx context.Context, token string) (*OnlineAccountState, 
 	if err != nil {
 		return nil, err
 	}
+	// A pasted token is not refreshable: drop any refresh token/expiry left by a
+	// previous interactive sign-in so we never refresh with a mismatched token.
+	_ = tokenStore().Delete(SettingOnlineRefreshToken)
+	_ = SetAppSetting(SettingOnlineTokenExpiry, "")
 	if err := storeOnlineToken(token); err != nil {
 		return nil, err
 	}

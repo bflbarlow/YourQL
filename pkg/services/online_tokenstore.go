@@ -108,15 +108,20 @@ func OnlineKeychainEnabled() bool {
 // at all (false on Windows/Linux today), so the UI can hide the opt-out toggle.
 func OnlineKeychainAvailable() bool { return platformTokenStoreAvailable() }
 
-// SetOnlineKeychainEnabled moves the stored token to the store implied by the
-// new preference (keychain ⇄ app_settings) and persists the choice, so toggling
-// never strands or duplicates the token. Disabling also removes the keychain
-// item, which stops the macOS access prompt.
+// SetOnlineKeychainEnabled moves the stored credentials to the store implied by
+// the new preference (keychain ⇄ app_settings) and persists the choice, so
+// toggling never strands or duplicates a token. Every key in onlineSecretKeys
+// (access + refresh) moves together. Disabling also removes the keychain items,
+// which stops the macOS access prompt.
 func SetOnlineKeychainEnabled(enabled bool) error {
 	old := tokenStore()
-	token, _ := old.Get(SettingOnlineToken)
-	if err := old.Delete(SettingOnlineToken); err != nil {
-		return err
+	moved := make(map[string]string, len(onlineSecretKeys))
+	for _, key := range onlineSecretKeys {
+		v, _ := old.Get(key)
+		if err := old.Delete(key); err != nil {
+			return err
+		}
+		moved[key] = v
 	}
 	val := "true"
 	if !enabled {
@@ -126,9 +131,11 @@ func SetOnlineKeychainEnabled(enabled bool) error {
 		return err
 	}
 	SetOnlineTokenStore(nil) // recompute the store for the new preference
-	if strings.TrimSpace(token) != "" {
-		if err := tokenStore().Set(SettingOnlineToken, token); err != nil {
-			return err
+	for key, v := range moved {
+		if strings.TrimSpace(v) != "" {
+			if err := tokenStore().Set(key, v); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

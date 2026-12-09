@@ -15,7 +15,11 @@ see §14).
 > token table. Nothing here changes publishing, bundles, or the wire contract of
 > `/api/v1/*`.
 
-**Implementation status (Online, 2026-12-09):** the provider for §4–§6 is built and tested (schema, `services/oauth`, `handlers/oauth`, routes, consent/error views, `yourql-desktop` seeder, public-endpoint CSRF exemption). The Local interactive client remains deliberately deferred: v1 ships token-paste, and the provider is ready for it. This amendment changes no ruling.
+**Implementation status (Online, 2026-12-09):** the provider for §4–§6 is built and tested — schema, `services/oauth`, `handlers/oauth`, routes, consent/error views, the `yourql-desktop` seeder, and the public-endpoint CSRF exemption. Token-paste remains the v1 default; the interactive path is live and ready.
+
+**Implementation status (Local, 2026-12-09):** the desktop client for §7 is built and live-verified against the dev server — PKCE (S256) + loopback sign-in, refresh-on-401 (single-flight), revoke-on-sign-out, and the Account-tab "Sign in" UI (paste retained). Files: `pkg/services/online_login.go`, `loopback.go`, `online_client.go` (OAuthToken/OAuthRevoke), `app_online.go`.
+
+This changes no ruling.
 
 ---
 

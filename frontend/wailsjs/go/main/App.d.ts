@@ -17,6 +17,8 @@ export function CancelGoogleSheetsAuth(arg1:number):Promise<void>;
 
 export function CancelGoogleSheetsAuthTemp(arg1:string):Promise<void>;
 
+export function CancelOnlineSignIn():Promise<void>;
+
 export function CancelProcessing(arg1:number):Promise<void>;
 
 export function CancelVizPageBuild():Promise<void>;
@@ -202,6 +204,8 @@ export function SetSkillActive(arg1:number,arg2:boolean):Promise<void>;
 export function SetVizPagePinned(arg1:number,arg2:boolean):Promise<void>;
 
 export function SetVizPageStatus(arg1:number,arg2:string):Promise<void>;
+
+export function SignInOnline():Promise<Record<string, any>>;
 
 export function SignOutOnline():Promise<void>;
 

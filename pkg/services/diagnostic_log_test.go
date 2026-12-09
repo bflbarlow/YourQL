@@ -176,6 +176,23 @@ func TestRedactPreservesOrdinaryData(t *testing.T) {
 	}
 }
 
+func TestRedactOAuthFormSecrets(t *testing.T) {
+	// The OAuth token request body carries the authorization code and the PKCE
+	// verifier as bare values (no yql_/yqr_ prefix), so the redactor must match
+	// the form parameter names (YOURQL_ONLINE_LOCAL_LOGIN.md §9).
+	in := "grant_type=authorization_code&code=ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abc&code_verifier=dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk&client_id=yourql-desktop"
+	got := redactCredentialsForDiag(in)
+	if strings.Contains(got, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abc") {
+		t.Errorf("authorization code leaked: %q", got)
+	}
+	if strings.Contains(got, "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") {
+		t.Errorf("code_verifier leaked: %q", got)
+	}
+	if !strings.Contains(got, "client_id=yourql-desktop") {
+		t.Errorf("a non-secret form field was redacted: %q", got)
+	}
+}
+
 func TestDiagTransportRedactsSecrets(t *testing.T) {
 	_, cleanup := newDiagTestDB(t)
 	defer cleanup()

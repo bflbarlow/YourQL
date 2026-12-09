@@ -3,8 +3,8 @@
   // The token is created on the web, pasted here, and stored in the OS keychain
   // (falling back to app_settings). It is never returned to the UI.
   import {
-    GetOnlineAccount, VerifyOnlineToken, SignOutOnline, OpenOnlineTokenPage, SetOnlineBaseURL,
-    GetOnlineKeychainSettings, SetOnlineKeychainEnabled
+    GetOnlineAccount, VerifyOnlineToken, SignInOnline, CancelOnlineSignIn, SignOutOnline,
+    OpenOnlineTokenPage, SetOnlineBaseURL, GetOnlineKeychainSettings, SetOnlineKeychainEnabled
   } from '../../../../wailsjs/go/main/App.js'
   import { EventsOn } from '../../../../wailsjs/runtime/runtime.js'
   import { confirm } from '../../../lib/confirm.svelte.js'
@@ -12,6 +12,7 @@
   let account = $state({ connected: false })
   let tokenInput = $state('')
   let verifying = $state(false)
+  let signingIn = $state(false)
   let status = $state('') // '' | 'verified' | 'error'
   let errorMsg = $state('')
 
@@ -72,6 +73,29 @@
     }
   }
 
+  async function handleSignIn() {
+    signingIn = true
+    status = ''
+    errorMsg = ''
+    try {
+      account = (await SignInOnline()) || { connected: false }
+      status = 'verified'
+    } catch (e) {
+      errorMsg = String(e)
+      status = 'error'
+    } finally {
+      signingIn = false
+    }
+  }
+
+  async function handleCancelSignIn() {
+    try {
+      await CancelOnlineSignIn()
+    } catch (e) {
+      /* cancel is best-effort */
+    }
+  }
+
   async function handleSignOut() {
     const ok = await confirm({
       title: 'Disconnect from YourQL Online?',
@@ -117,8 +141,14 @@
         <button class="btn" onclick={OpenOnlineTokenPage}>Manage tokens on the web</button>
         <button class="btn danger" onclick={handleSignOut}>Disconnect</button>
       </div>
+    {:else if signingIn}
+      <p class="hint">Waiting for your browser… Finish signing in to YourQL Online in the tab that opened.</p>
+      <div class="row">
+        <button class="btn" onclick={handleCancelSignIn}>Cancel</button>
+      </div>
     {:else}
-      <p class="hint">Create a token on your YourQL Online account page, then paste it below.</p>
+      <button class="btn primary" onclick={handleSignIn}>Sign in with YourQL Online</button>
+      <p class="hint or">or paste a token</p>
       <div class="row">
         <input
           type="password"
@@ -126,7 +156,7 @@
           bind:value={tokenInput}
           onkeydown={(e) => e.key === 'Enter' && handleVerify()}
         />
-        <button class="btn primary" onclick={handleVerify} disabled={verifying || !tokenInput.trim()}>
+        <button class="btn" onclick={handleVerify} disabled={verifying || !tokenInput.trim()}>
           {verifying ? 'Verifying…' : 'Verify'}
         </button>
       </div>
@@ -186,6 +216,7 @@
   }
   .card h3 { margin: 0 0 8px; font-size: 0.95rem; }
   .hint { color: var(--text-secondary); font-size: 0.85rem; margin: 0 0 10px; }
+  .hint.or { margin: 12px 0 6px; text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.72rem; }
   .connected { margin: 0 0 6px; }
   .meta { color: var(--text-tertiary); font-size: 0.8rem; margin: 4px 0; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

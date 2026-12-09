@@ -44,11 +44,11 @@ func PublishVizPage(ctx context.Context, id int64, opts PublishOptions) (*Publis
 	if err != nil {
 		return nil, err
 	}
-	token, err := GetOnlineToken()
-	if err != nil {
+	// Fail fast when not connected (the publish itself goes through
+	// DoAuthedOnline, which also handles refresh-on-401).
+	if tok, err := GetOnlineToken(); err != nil {
 		return nil, err
-	}
-	if strings.TrimSpace(token) == "" {
+	} else if strings.TrimSpace(tok) == "" {
 		return nil, ErrNotConnected
 	}
 
@@ -76,8 +76,13 @@ func PublishVizPage(ctx context.Context, id int64, opts PublishOptions) (*Publis
 		return nil, err
 	}
 
-	client := NewOnlineClient(GetOnlineBaseURL(), token)
-	res, err := client.PublishBundle(ctx, vp.BundleHash, slugify(vp.Name)+".zip", zipData)
+	var res *PublishBundleResult
+	err = DoAuthedOnline(ctx, func(token string) error {
+		client := NewOnlineClient(GetOnlineBaseURL(), token)
+		var perr error
+		res, perr = client.PublishBundle(ctx, vp.BundleHash, slugify(vp.Name)+".zip", zipData)
+		return perr
+	})
 	if err != nil {
 		recordPublication(vp.ID, "", "", vp.BundleHash, mode, visibility, "failed", err.Error())
 		return nil, err

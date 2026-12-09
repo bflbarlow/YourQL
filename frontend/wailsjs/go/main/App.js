@@ -26,6 +26,10 @@ export function CancelGoogleSheetsAuthTemp(arg1) {
   return window['go']['main']['App']['CancelGoogleSheetsAuthTemp'](arg1);
 }
 
+export function CancelOnlineSignIn() {
+  return window['go']['main']['App']['CancelOnlineSignIn']();
+}
+
 export function CancelProcessing(arg1) {
   return window['go']['main']['App']['CancelProcessing'](arg1);
 }
@@ -396,6 +400,10 @@ export function SetVizPagePinned(arg1, arg2) {
 
 export function SetVizPageStatus(arg1, arg2) {
   return window['go']['main']['App']['SetVizPageStatus'](arg1, arg2);
+}
+
+export function SignInOnline() {
+  return window['go']['main']['App']['SignInOnline']();
 }
 
 export function SignOutOnline() {
