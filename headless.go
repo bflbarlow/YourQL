@@ -46,6 +46,7 @@ func runHeadless(port int, dbPath string) error {
 	defer models.DB.Close()
 
 	setupLogging()
+	services.InitDiagnosticLogging()
 	services.SetAppVersionGetter(func() string { return appVersion })
 
 	resolved := dbPath
@@ -75,6 +76,15 @@ func runHeadless(port int, dbPath string) error {
 	// Settings (app_settings table — app-local, never data sources)
 	mux.HandleFunc("GET /api/settings", hs.handleGetSettings)
 	mux.HandleFunc("PUT /api/settings", hs.handlePutSettings)
+
+	// Viz Pages (read-only, LLM-free)
+	mux.HandleFunc("GET /api/vizpages", hs.handleListVizPages)
+	mux.HandleFunc("GET /api/vizpages/{id}", hs.handleGetVizPage)
+	mux.HandleFunc("POST /api/vizpages/{id}/refresh", hs.handleRefreshVizPage)
+	mux.HandleFunc("GET /api/vizpages/{id}/result", hs.handleVizPageResult)
+	mux.HandleFunc("GET /api/vizpages/{id}/document", hs.handleVizPageDocument)
+	mux.HandleFunc("GET /api/vizpages/{id}/bundle", hs.handleVizPageBundle)
+	mux.HandleFunc("GET /api/assets", hs.handleListAssets)
 
 	srv := &http.Server{
 		Addr:    fmt.Sprintf("127.0.0.1:%d", port),

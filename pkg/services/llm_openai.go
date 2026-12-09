@@ -46,7 +46,7 @@ func NewOpenAIClient(provider *models.LLMProvider) (LLMClient, error) {
 		return nil, fmt.Errorf("OpenAI API key is required for https://api.openai.com/v1")
 	}
 
-	return &OpenAIClient{baseURL: baseURL, apiKey: apiKey, model: model, maxTokens: effectiveMaxTokens(provider), httpClient: &http.Client{Timeout: 300 * time.Second}}, nil
+	return &OpenAIClient{baseURL: baseURL, apiKey: apiKey, model: model, maxTokens: effectiveMaxTokens(provider), httpClient: &http.Client{Timeout: 300 * time.Second, Transport: newDiagTransport(nil)}}, nil
 }
 
 type openAIChatRequest struct {

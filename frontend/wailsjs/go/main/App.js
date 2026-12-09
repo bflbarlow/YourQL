@@ -6,8 +6,16 @@ export function AddTagToConversation(arg1, arg2) {
   return window['go']['main']['App']['AddTagToConversation'](arg1, arg2);
 }
 
+export function AddTagToVizPage(arg1, arg2) {
+  return window['go']['main']['App']['AddTagToVizPage'](arg1, arg2);
+}
+
 export function ArchiveConversation(arg1) {
   return window['go']['main']['App']['ArchiveConversation'](arg1);
+}
+
+export function BuildVizPage(arg1) {
+  return window['go']['main']['App']['BuildVizPage'](arg1);
 }
 
 export function CancelGoogleSheetsAuth(arg1) {
@@ -22,6 +30,14 @@ export function CancelProcessing(arg1) {
   return window['go']['main']['App']['CancelProcessing'](arg1);
 }
 
+export function CancelVizPageBuild() {
+  return window['go']['main']['App']['CancelVizPageBuild']();
+}
+
+export function CancelVizPageRun(arg1) {
+  return window['go']['main']['App']['CancelVizPageRun'](arg1);
+}
+
 export function CheckForUpdate() {
   return window['go']['main']['App']['CheckForUpdate']();
 }
@@ -30,8 +46,16 @@ export function ClearConversationMessages(arg1) {
   return window['go']['main']['App']['ClearConversationMessages'](arg1);
 }
 
+export function ClearDetailedLog() {
+  return window['go']['main']['App']['ClearDetailedLog']();
+}
+
 export function ClearLog() {
   return window['go']['main']['App']['ClearLog']();
+}
+
+export function ClearVizPageChat(arg1) {
+  return window['go']['main']['App']['ClearVizPageChat'](arg1);
 }
 
 export function CreateAndSwitchToNewDatabase(arg1) {
@@ -54,6 +78,10 @@ export function CreateSkill(arg1, arg2) {
   return window['go']['main']['App']['CreateSkill'](arg1, arg2);
 }
 
+export function CreateVizPage(arg1) {
+  return window['go']['main']['App']['CreateVizPage'](arg1);
+}
+
 export function DeleteConversation(arg1) {
   return window['go']['main']['App']['DeleteConversation'](arg1);
 }
@@ -68,6 +96,10 @@ export function DeleteLLMProvider(arg1) {
 
 export function DeleteSkill(arg1) {
   return window['go']['main']['App']['DeleteSkill'](arg1);
+}
+
+export function DeleteVizPage(arg1) {
+  return window['go']['main']['App']['DeleteVizPage'](arg1);
 }
 
 export function DetectModelMaxTokens(arg1) {
@@ -98,8 +130,28 @@ export function ExportDatabase(arg1, arg2, arg3) {
   return window['go']['main']['App']['ExportDatabase'](arg1, arg2, arg3);
 }
 
+export function ExportDetailedLog() {
+  return window['go']['main']['App']['ExportDetailedLog']();
+}
+
 export function ExportLog() {
   return window['go']['main']['App']['ExportLog']();
+}
+
+export function ExportVizPageBundle(arg1, arg2) {
+  return window['go']['main']['App']['ExportVizPageBundle'](arg1, arg2);
+}
+
+export function ExportVizPageCSV(arg1) {
+  return window['go']['main']['App']['ExportVizPageCSV'](arg1);
+}
+
+export function ExportVizPageHTML(arg1) {
+  return window['go']['main']['App']['ExportVizPageHTML'](arg1);
+}
+
+export function ExportVizPageMarkdown(arg1) {
+  return window['go']['main']['App']['ExportVizPageMarkdown'](arg1);
 }
 
 export function GetActiveDatabaseInfo() {
@@ -126,6 +178,14 @@ export function GetConversationSkillIDs(arg1) {
   return window['go']['main']['App']['GetConversationSkillIDs'](arg1);
 }
 
+export function GetDetailedLogCount() {
+  return window['go']['main']['App']['GetDetailedLogCount']();
+}
+
+export function GetDetailedLoggingEnabled() {
+  return window['go']['main']['App']['GetDetailedLoggingEnabled']();
+}
+
 export function GetDiscussionDefaults() {
   return window['go']['main']['App']['GetDiscussionDefaults']();
 }
@@ -134,8 +194,20 @@ export function GetGeneralSettings() {
   return window['go']['main']['App']['GetGeneralSettings']();
 }
 
+export function GetLastVizPageResult(arg1) {
+  return window['go']['main']['App']['GetLastVizPageResult'](arg1);
+}
+
 export function GetLoggingEnabled() {
   return window['go']['main']['App']['GetLoggingEnabled']();
+}
+
+export function GetOnlineAccount() {
+  return window['go']['main']['App']['GetOnlineAccount']();
+}
+
+export function GetOnlineKeychainSettings() {
+  return window['go']['main']['App']['GetOnlineKeychainSettings']();
 }
 
 export function GetSchemaPreview(arg1) {
@@ -148,6 +220,30 @@ export function GetSupportedDBTypes() {
 
 export function GetTagsForConversation(arg1) {
   return window['go']['main']['App']['GetTagsForConversation'](arg1);
+}
+
+export function GetTagsForVizPage(arg1) {
+  return window['go']['main']['App']['GetTagsForVizPage'](arg1);
+}
+
+export function GetVizPage(arg1) {
+  return window['go']['main']['App']['GetVizPage'](arg1);
+}
+
+export function GetVizPageDocument(arg1) {
+  return window['go']['main']['App']['GetVizPageDocument'](arg1);
+}
+
+export function GetVizPageParameters(arg1) {
+  return window['go']['main']['App']['GetVizPageParameters'](arg1);
+}
+
+export function GetVizPagePublication(arg1) {
+  return window['go']['main']['App']['GetVizPagePublication'](arg1);
+}
+
+export function GetVizPageRegistry() {
+  return window['go']['main']['App']['GetVizPageRegistry']();
 }
 
 export function ListAllTags() {
@@ -174,8 +270,24 @@ export function ListSkills() {
   return window['go']['main']['App']['ListSkills']();
 }
 
+export function ListVizPageChatMessages(arg1) {
+  return window['go']['main']['App']['ListVizPageChatMessages'](arg1);
+}
+
+export function ListVizPageRuns(arg1, arg2) {
+  return window['go']['main']['App']['ListVizPageRuns'](arg1, arg2);
+}
+
+export function ListVizPages(arg1) {
+  return window['go']['main']['App']['ListVizPages'](arg1);
+}
+
 export function MigrateGoogleAuthConfig(arg1, arg2) {
   return window['go']['main']['App']['MigrateGoogleAuthConfig'](arg1, arg2);
+}
+
+export function OpenOnlineTokenPage() {
+  return window['go']['main']['App']['OpenOnlineTokenPage']();
 }
 
 export function PerformUpgradeRestart() {
@@ -190,12 +302,28 @@ export function PickNewDatabaseLocation() {
   return window['go']['main']['App']['PickNewDatabaseLocation']();
 }
 
+export function PrintVizPage() {
+  return window['go']['main']['App']['PrintVizPage']();
+}
+
 export function ProcessUserMessage(arg1, arg2) {
   return window['go']['main']['App']['ProcessUserMessage'](arg1, arg2);
 }
 
+export function PublishVizPage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PublishVizPage'](arg1, arg2, arg3);
+}
+
+export function RefreshVizPage(arg1, arg2, arg3) {
+  return window['go']['main']['App']['RefreshVizPage'](arg1, arg2, arg3);
+}
+
 export function RemoveTagFromConversation(arg1, arg2) {
   return window['go']['main']['App']['RemoveTagFromConversation'](arg1, arg2);
+}
+
+export function RemoveTagFromVizPage(arg1, arg2) {
+  return window['go']['main']['App']['RemoveTagFromVizPage'](arg1, arg2);
 }
 
 export function ResetAgentLoopConfigKey(arg1) {
@@ -218,6 +346,10 @@ export function RevokeGoogleSheetsAuth(arg1) {
   return window['go']['main']['App']['RevokeGoogleSheetsAuth'](arg1);
 }
 
+export function SaveVizPageHTML(arg1) {
+  return window['go']['main']['App']['SaveVizPageHTML'](arg1);
+}
+
 export function SetAgentLoopConfigKey(arg1, arg2) {
   return window['go']['main']['App']['SetAgentLoopConfigKey'](arg1, arg2);
 }
@@ -238,12 +370,36 @@ export function SetDefaultLLMProvider(arg1) {
   return window['go']['main']['App']['SetDefaultLLMProvider'](arg1);
 }
 
+export function SetDetailedLoggingEnabled(arg1) {
+  return window['go']['main']['App']['SetDetailedLoggingEnabled'](arg1);
+}
+
 export function SetLoggingEnabled(arg1) {
   return window['go']['main']['App']['SetLoggingEnabled'](arg1);
 }
 
+export function SetOnlineBaseURL(arg1) {
+  return window['go']['main']['App']['SetOnlineBaseURL'](arg1);
+}
+
+export function SetOnlineKeychainEnabled(arg1) {
+  return window['go']['main']['App']['SetOnlineKeychainEnabled'](arg1);
+}
+
 export function SetSkillActive(arg1, arg2) {
   return window['go']['main']['App']['SetSkillActive'](arg1, arg2);
+}
+
+export function SetVizPagePinned(arg1, arg2) {
+  return window['go']['main']['App']['SetVizPagePinned'](arg1, arg2);
+}
+
+export function SetVizPageStatus(arg1, arg2) {
+  return window['go']['main']['App']['SetVizPageStatus'](arg1, arg2);
+}
+
+export function SignOutOnline() {
+  return window['go']['main']['App']['SignOutOnline']();
 }
 
 export function StartGoogleSheetsAuth(arg1) {
@@ -328,4 +484,20 @@ export function UpdateLLMProvider(arg1, arg2, arg3, arg4, arg5, arg6) {
 
 export function UpdateSkill(arg1, arg2, arg3) {
   return window['go']['main']['App']['UpdateSkill'](arg1, arg2, arg3);
+}
+
+export function UpdateVizPage(arg1, arg2) {
+  return window['go']['main']['App']['UpdateVizPage'](arg1, arg2);
+}
+
+export function UpdateVizPageSettings(arg1, arg2) {
+  return window['go']['main']['App']['UpdateVizPageSettings'](arg1, arg2);
+}
+
+export function VerifyOnlineToken(arg1) {
+  return window['go']['main']['App']['VerifyOnlineToken'](arg1);
+}
+
+export function VizPageChat(arg1, arg2, arg3) {
+  return window['go']['main']['App']['VizPageChat'](arg1, arg2, arg3);
 }

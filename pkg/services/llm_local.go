@@ -41,7 +41,7 @@ func NewLocalClient(provider *models.LLMProvider) (LLMClient, error) {
 		baseURL:    removeTrailingSlash(*provider.BaseURL),
 		model:      model,
 		maxTokens:  effectiveMaxTokens(provider),
-		httpClient: &http.Client{Timeout: 180 * time.Second},
+		httpClient: &http.Client{Timeout: 180 * time.Second, Transport: newDiagTransport(nil)},
 	}, nil
 }
 

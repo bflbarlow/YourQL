@@ -543,7 +543,7 @@ func sampleDataForChart(rows [][]interface{}, maxPoints int) [][]interface{} {
 | Multiple charts per response | Low | Array of `<visualization>` blocks |
 | Annotations (threshold lines, highlights) | Low | chartjs-plugin-annotation |
 | Streaming chart data | Low | For real-time data sources |
-| Dashboard view | High (v2) | Pin charts to a persistent dashboard |
+| Viz Page view | High (v2) | Pin charts to a persistent Viz Page |
 
 ---
 

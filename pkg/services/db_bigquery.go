@@ -101,6 +101,12 @@ func (d *BigQueryDriver) CloseNative(conn *models.DataSource) error {
 }
 
 func (d *BigQueryDriver) QueryRowsNative(conn *models.DataSource, query string) ([]string, [][]interface{}, error) {
+	return d.QueryRowsNativeParams(conn, query, nil)
+}
+
+// QueryRowsNativeParams executes a BigQuery query with bound query parameters.
+// Placeholders use the @p1, @p2, … form produced by the viz page binder.
+func (d *BigQueryDriver) QueryRowsNativeParams(conn *models.DataSource, query string, args []any) ([]string, [][]interface{}, error) {
 	client, err := d.getClient(conn)
 	if err != nil {
 		return nil, nil, err
@@ -113,6 +119,12 @@ func (d *BigQueryDriver) QueryRowsNative(conn *models.DataSource, query string) 
 	q := client.Query(query)
 	q.UseLegacySQL = false
 	q.MaxBytesBilled = 1e9 // 1 GB limit
+	for i, a := range args {
+		q.Parameters = append(q.Parameters, bigquery.QueryParameter{
+			Name:  fmt.Sprintf("p%d", i+1),
+			Value: a,
+		})
+	}
 
 	it, err := q.Read(ctx)
 	if err != nil {

@@ -117,7 +117,7 @@ func NewAnthropicClient(provider *models.LLMProvider) (LLMClient, error) {
 		apiKey:     *provider.APIKey,
 		model:      model,
 		maxTokens:  effectiveMaxTokens(provider),
-		httpClient: &http.Client{Timeout: 300 * time.Second},
+		httpClient: &http.Client{Timeout: 300 * time.Second, Transport: newDiagTransport(nil)},
 	}, nil
 }
 

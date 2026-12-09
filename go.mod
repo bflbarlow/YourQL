@@ -4,6 +4,7 @@ go 1.25.7
 
 require (
 	cloud.google.com/go/bigquery v1.79.0
+	github.com/99designs/keyring v1.2.2
 	github.com/Masterminds/semver/v3 v3.5.0
 	github.com/go-sql-driver/mysql v1.10.0
 	github.com/gomarkdown/markdown v0.0.0-20260725000948-8435af3f5984
@@ -11,11 +12,13 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/microsoft/go-mssqldb v1.10.0
 	github.com/snowflakedb/gosnowflake v1.19.1
+	github.com/tdewolff/parse/v2 v2.8.12
 	github.com/wailsapp/wails/v2 v2.13.0
 	github.com/xuri/excelize/v2 v2.11.0
 	golang.org/x/net v0.57.0
 	golang.org/x/oauth2 v0.36.0
 	google.golang.org/api v0.289.0
+	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.53.0
 )
 
@@ -28,7 +31,6 @@ require (
 	filippo.io/edwards25519 v1.2.0 // indirect
 	git.sr.ht/~jackmordaunt/go-toast/v2 v2.0.3 // indirect
 	github.com/99designs/go-keychain v0.0.0-20191008050251-8e49817e8af4 // indirect
-	github.com/99designs/keyring v1.2.2 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.21.1 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.12.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/storage/azblob v1.0.0 // indirect

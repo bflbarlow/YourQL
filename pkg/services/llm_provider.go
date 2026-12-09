@@ -370,7 +370,7 @@ func detectOpenAIModelMaxTokens(provider *models.LLMProvider) (*int, error) {
 		apiKey = *provider.APIKey
 	}
 
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: newDiagTransport(nil)}
 	req, err := http.NewRequest("GET", baseURL+"/models/"+modelName, nil)
 	if err != nil {
 		return nil, nil
@@ -430,7 +430,7 @@ func detectOllamaModelMaxTokens(provider *models.LLMProvider) (*int, error) {
 	}
 
 	reqBody, _ := json.Marshal(map[string]string{"name": modelName})
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second, Transport: newDiagTransport(nil)}
 	resp, err := client.Post(baseURL+"/api/show", "application/json", strings.NewReader(string(reqBody)))
 	if err != nil {
 		return nil, nil

@@ -1,0 +1,488 @@
+<script>
+  import { ArrowLeft, Wand2, BarChart3, FileSpreadsheet, RefreshCw, Settings, Upload } from 'lucide-svelte'
+  import { requestVizPagePNG } from './lib/vizpageBridge.js'
+  import {
+    GetVizPage, GetVizPageParameters, ListVizPageRuns, GetVizPageDocument,
+    RefreshVizPage, GetVizPageRegistry,
+    ExportVizPageMarkdown, ExportVizPageCSV, ExportVizPageBundle,
+    SaveVizPageHTML,
+    PrintVizPage,
+    ListDataSources, ListLLMProviders,
+    PublishVizPage, GetOnlineAccount,
+  } from '../wailsjs/go/main/App.js'
+  import { EventsOn } from '../wailsjs/runtime/runtime.js'
+  import VizPageChart from './components/vizpages/VizPageChart.svelte'
+  import VizPageDocument from './components/vizpages/VizPageDocument.svelte'
+  import VizPageChat from './components/vizpages/VizPageChat.svelte'
+  import VizPageSettingsDialog from './components/vizpages/VizPageSettingsDialog.svelte'
+
+  let { pageId = null, onBack = null } = $props()
+
+  let page = $state(null)
+  let parameters = $state([])
+  let runs = $state([])
+  let registry = $state([])
+  let result = $state(null)
+  let loading = $state(false)
+  let error = $state('')
+  let activeComponent = $state('chart')
+  let values = $state({})
+  let showChat = $state(false)
+  let frameEl = $state(null)
+  let showSettings = $state(false)
+  let dataSources = $state([])
+  let llmProviders = $state([])
+
+  // Publish-to-YourQL-Online state.
+  let showPublish = $state(false)
+  let onlineAccount = $state({ connected: false })
+  let publishVisibility = $state('private')
+  let publishConsent = $state(false)
+  let publishPhase = $state('')
+  let publishError = $state('')
+  let publishResult = $state(null)
+  const publishBusy = $derived(['preparing', 'running', 'uploading'].includes(publishPhase))
+
+  EventsOn('onlinePublishProgress', (p) => {
+    if (p?.viz_page_id !== pageId) return
+    publishPhase = p.phase
+    if (p.phase === 'error' && p.message) publishError = p.message
+  })
+
+  const manifest = $derived.by(() => {
+    try {
+      return JSON.parse(page?.manifest_json || '{}')
+    } catch {
+      return {}
+    }
+  })
+
+  function statusLabel() {
+    if (loading) return 'Running…'
+    const s = page?.last_run_status || 'never'
+    return s.charAt(0).toUpperCase() + s.slice(1)
+  }
+
+  function statusClass() {
+    const s = page?.last_run_status || 'never'
+    return `status-badge status-${s}`
+  }
+
+  // The top parameter bar is for Query Parameters only. If a report needs
+  // client-side filtering, the model builds those controls INSIDE the page HTML.
+
+  // control/options live in the manifest for page-level and query-level params
+  // (the DB parameter index stores neither), so map them by name.
+  const controlByName = $derived.by(() => {
+    const map = {}
+    const add = (list) => {
+      for (const p of list || []) if (p?.name && p.control) map[p.name] = p.control
+    }
+    add(manifest?.parameters)
+    for (const q of manifest?.queries || []) add(q.parameters)
+    return map
+  })
+
+  async function load() {
+    if (!pageId) return
+    error = ''
+    try {
+      page = await GetVizPage(pageId)
+      parameters = (await GetVizPageParameters(pageId)) || []
+      registry = (await GetVizPageRegistry()) || []
+      runs = (await ListVizPageRuns(pageId, 10)) || []
+      if (!dataSources.length) dataSources = (await ListDataSources()) || []
+      if (!llmProviders.length) llmProviders = (await ListLLMProviders()) || []
+      values = {}
+      for (const p of parameters) values[p.name] = initValue(p)
+      // A viz page always opens on the "Viz Page" view; the Details view is opt-in.
+      activeComponent = 'chart'
+
+      // Render from the last run without re-running SQL, unless the page is
+      // configured to refresh on open or has never run successfully.
+      const mode = manifest?.refresh?.mode
+      const hasRun = page?.last_run_status && page.last_run_status !== 'never'
+      if (mode === 'on_open' || !hasRun) {
+        await refresh('on_open')
+      } else {
+        try {
+          result = await GetVizPageDocument(pageId)
+        } catch {
+          await refresh('on_open')
+        }
+      }
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
+  // The backend binding takes map[string]string, but number/checkbox inputs
+  // bind to JS numbers/booleans. Normalise to strings before sending.
+  function stringMap(obj) {
+    const out = {}
+    for (const [k, v] of Object.entries(obj)) {
+      out[k] = v === null || v === undefined ? '' : String(v)
+    }
+    return out
+  }
+
+  function controlOf(p) {
+    if (p.control) return p.control
+    if (controlByName[p.name]) return controlByName[p.name]
+    if (p.type === 'boolean') return 'checkbox'
+    if (p.type === 'enum') return 'select'
+    if (p.type === 'date') return 'date'
+    if (p.type === 'number') return 'number'
+    return 'text'
+  }
+
+  function optsOf(p) {
+    if (Array.isArray(p.options)) return p.options
+    if (p.options_json) {
+      try {
+        return JSON.parse(p.options_json)
+      } catch {
+        return []
+      }
+    }
+    return []
+  }
+
+  function initValue(p) {
+    const d = p.default ?? p.default_value ?? ''
+    return controlOf(p) === 'checkbox' ? String(d) === 'true' : d
+  }
+
+  // Report filters, when a report needs them, are built into the page HTML
+  // itself; the app only ever supplies Query Parameters (bound into SQL).
+
+  async function refresh(trigger = 'manual') {
+    if (!pageId) return
+    loading = true
+    error = ''
+    try {
+      result = await RefreshVizPage(pageId, stringMap(values), trigger)
+      if (result?.error) error = result.error.message
+      runs = (await ListVizPageRuns(pageId, 10)) || []
+      page = await GetVizPage(pageId)
+    } catch (e) {
+      error = String(e)
+    } finally {
+      loading = false
+    }
+  }
+
+  function download(filename, content, type = 'text/plain') {
+    const blob = content instanceof Blob ? content : new Blob([content], { type })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  async function handleExport(kind) {
+    const slug = (page?.name || 'viz-page').toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    try {
+      if (kind === 'html') {
+        // Save through Go (native dialog): a blob download is ignored by the
+        // Wails WKWebView, so the file never actually lands on disk.
+        const msg = await SaveVizPageHTML(pageId)
+        if (msg) error = msg
+      } else if (kind === 'markdown') {
+        download(`${slug}.md`, await ExportVizPageMarkdown(pageId), 'text/markdown')
+      } else if (kind === 'csv') {
+        const csvs = await ExportVizPageCSV(pageId)
+        for (const [name, content] of Object.entries(csvs || {})) {
+          download(`${slug}-${name}.csv`, content, 'text/csv')
+        }
+      } else if (kind === 'bundle') {
+        const b64 = await ExportVizPageBundle(pageId, true)
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        download(`${slug}-bundle.zip`, new Blob([bytes], { type: 'application/zip' }))
+      } else if (kind === 'png') {
+        const dataUrl = await requestVizPagePNG(frameEl, result?.nonce)
+        const a = document.createElement('a')
+        a.href = dataUrl
+        a.download = `${slug}.png`
+        a.click()
+      }
+    } catch (e) {
+      error = String(e)
+    }
+  }
+
+  // After a chat edit, the SQL/manifest may have changed (e.g. a query added or
+  // a parameter removed). Re-run the queries so the payload matches the new
+  // bundle — reloading the old result would leave the page blank.
+  async function reloadDocument() {
+    await refresh('manual')
+  }
+
+  async function openPublish() {
+    error = ''
+    try {
+      onlineAccount = (await GetOnlineAccount()) || { connected: false }
+    } catch {
+      onlineAccount = { connected: false }
+    }
+    if (!onlineAccount.connected) {
+      error = 'Connect to YourQL Online in Settings → Account to publish.'
+      return
+    }
+    publishVisibility = manifest?.publish?.visibility || 'private'
+    publishConsent = false
+    publishError = ''
+    publishResult = null
+    publishPhase = ''
+    showPublish = true
+  }
+
+  async function doPublish() {
+    publishError = ''
+    publishResult = null
+    publishPhase = 'preparing'
+    try {
+      publishResult = await PublishVizPage(pageId, publishVisibility, publishConsent)
+      publishPhase = 'done'
+    } catch (e) {
+      publishError = String(e)
+      publishPhase = 'error'
+    }
+  }
+
+  $effect(() => {
+    // Reload when the selected page changes.
+    if (pageId) load()
+  })
+
+  $effect(() => {
+    // Interval refresh is active only while the tab is open.
+    const mode = manifest?.refresh?.mode
+    const secs = manifest?.refresh?.interval_seconds || 0
+    if (mode !== 'interval' || secs <= 0) return
+    const t = setInterval(() => refresh('interval'), secs * 1000)
+    return () => clearInterval(t)
+  })
+</script>
+
+<div class="viz-tab">
+  <header class="viz-tab-header">
+    <button class="btn-icon" title="Back" onclick={() => onBack?.()}><ArrowLeft size={16} /></button>
+    <h2>{page?.name || 'Viz Page'}</h2>
+    <span class={statusClass()} title="Last run status">{statusLabel()}</span>
+    {#if page?.last_run_at}
+      <span class="header-meta">last run {new Date(page.last_run_at).toLocaleString()}</span>
+    {/if}
+    <div class="segmented">
+      <button class:active={activeComponent === 'chart'} onclick={() => (activeComponent = 'chart')}>
+        <BarChart3 size={14} /> Viz Page
+      </button>
+      <button class:active={activeComponent === 'page'} onclick={() => (activeComponent = 'page')}>
+        <FileSpreadsheet size={14} /> Details
+      </button>
+    </div>
+    <div class="spacer"></div>
+    <button class="btn" onclick={() => refresh('manual')} disabled={loading}>
+      <RefreshCw size={14} class={loading ? 'spin' : ''} /> Refresh
+    </button>
+    <button class="btn" class:active={showChat} onclick={() => (showChat = !showChat)}>
+      <Wand2 size={14} /> Edit with AI
+    </button>
+    <button class="btn-icon" title="Viz page settings" aria-label="Viz page settings" onclick={() => (showSettings = true)}>
+      <Settings size={16} />
+    </button>
+    <button class="btn" onclick={openPublish} title="Publish to YourQL Online">
+      <Upload size={14} /> Publish
+    </button>
+  </header>
+
+  {#if showPublish}
+    <div class="publish-panel">
+      <label>
+        Visibility
+        <select bind:value={publishVisibility}>
+          <option value="private">Private (only you)</option>
+          <option value="unlisted">Unlisted (anyone with the link)</option>
+          <option value="public">Public (discoverable)</option>
+        </select>
+      </label>
+      <p class="publish-consent">
+        Publishing uploads this report's data ({page?.last_row_count ?? 0} rows) to YourQL Online.
+        <label class="consent-check"><input type="checkbox" bind:checked={publishConsent} /> I understand</label>
+      </p>
+      <div class="publish-actions">
+        <button class="btn" onclick={() => (showPublish = false)}>Cancel</button>
+        <button class="btn" class:active={true} onclick={doPublish} disabled={!publishConsent || publishBusy}>
+          {publishBusy ? publishPhase : 'Publish'}
+        </button>
+      </div>
+      {#if publishError}<p class="publish-err">{publishError}</p>{/if}
+      {#if publishResult?.remote_url}
+        <p class="publish-ok">Published: <a href={publishResult.remote_url} target="_blank" rel="noreferrer">{publishResult.remote_url}</a></p>
+      {/if}
+    </div>
+  {/if}
+
+  {#if parameters.length}
+    <div class="param-bar">
+      <span class="param-group" title="Bound into SQL — the query is re-run">Query Parameters</span>
+      {#each parameters as p (p.name)}
+        <label class="param">
+          <span>{p.label || p.name}</span>
+          {@render control(p, null)}
+        </label>
+      {/each}
+      <button class="btn" onclick={() => refresh('manual')} disabled={loading}>Apply</button>
+    </div>
+  {/if}
+
+  {#snippet control(p, onchange)}
+    {@const ctrl = controlOf(p)}
+    {#if ctrl === 'select'}
+      <select bind:value={values[p.name]} oninput={onchange}>
+        {#each optsOf(p) as opt}<option value={opt}>{opt}</option>{/each}
+      </select>
+    {:else if ctrl === 'radio'}
+      <span class="radios">
+        {#each optsOf(p) as opt}
+          <label class="radio">
+            <input type="radio" bind:group={values[p.name]} value={opt} onchange={onchange} /> {opt}
+          </label>
+        {/each}
+      </span>
+    {:else if ctrl === 'checkbox'}
+      <input type="checkbox" bind:checked={values[p.name]} onchange={onchange} />
+    {:else if ctrl === 'date'}
+      <input type="date" bind:value={values[p.name]} oninput={onchange} />
+    {:else if ctrl === 'number'}
+      <input type="number" bind:value={values[p.name]} oninput={onchange} />
+    {:else if ctrl === 'daterange'}
+      <input type="text" placeholder="YYYY-MM-DD..YYYY-MM-DD" bind:value={values[p.name]} oninput={onchange} />
+    {:else}
+      <input type="text" bind:value={values[p.name]} oninput={onchange} />
+    {/if}
+  {/snippet}
+
+  {#if error}
+    <div class="viz-tab-error">{error}</div>
+  {/if}
+
+  <div class="viz-tab-body">
+    <div class="viz-tab-main">
+      <!-- Both panes stay mounted so the sandbox frame survives view switches
+           (needed for PNG capture and printing). -->
+      <div class="pane" style="display:{activeComponent === 'chart' ? 'block' : 'none'};">
+        <VizPageChart
+          {page}
+          {result}
+          {loading}
+          onFrame={(el) => (frameEl = el)}
+        />
+      </div>
+      <div class="pane" style="display:{activeComponent === 'page' ? 'block' : 'none'};">
+        <VizPageDocument
+          {page}
+          {result}
+          {runs}
+          {registry}
+          onExport={handleExport}
+          onPrint={() => PrintVizPage()}
+        />
+      </div>
+    </div>
+    {#if showChat}
+      <div class="viz-tab-chat">
+        <VizPageChat
+          {pageId}
+          providerID={page?.llm_provider_id}
+          onupdated={reloadDocument}
+          onclose={() => (showChat = false)}
+        />
+      </div>
+    {/if}
+  </div>
+</div>
+
+<VizPageSettingsDialog
+  page={page}
+  {dataSources}
+  {llmProviders}
+  open={showSettings}
+  onclose={(changed, deleted) => {
+    showSettings = false
+    // The dialog auto-saves on blur, so reload on any close (unless the page
+    // was deleted) to reflect a rename, data-source change, etc.
+    if (deleted) onBack?.()
+    else load()
+  }}
+/>
+
+<style>
+  .viz-tab { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+  .viz-tab-header {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+    border-bottom: 1px solid var(--border-primary);
+  }
+  .viz-tab-header h2 { font-size: 1rem; margin: 0; }
+  .header-meta { color: var(--text-tertiary); font-size: 0.78rem; }
+  .status-badge {
+    font-size: 0.72rem; padding: 2px 8px; border-radius: 999px;
+    background: var(--bg-secondary); color: var(--text-secondary);
+  }
+  .status-success { background: var(--color-success, #1b7f3b); color: #fff; }
+  .status-error { background: #b00020; color: #fff; }
+  .spacer { flex: 1; }
+  .btn-icon {
+    display: inline-flex; align-items: center; justify-content: center; padding: 6px;
+    border: 1px solid var(--border-primary); border-radius: 6px; background: var(--bg-primary);
+    color: var(--text-secondary); cursor: pointer;
+  }
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem;
+    padding: 5px 10px; border: 1px solid var(--border-primary); border-radius: 6px;
+    background: var(--bg-primary); color: var(--text-secondary); cursor: pointer;
+  }
+  .btn:hover { background: var(--bg-secondary); }
+  .segmented { display: inline-flex; border: 1px solid var(--border-primary); border-radius: 6px; overflow: hidden; }
+  .segmented button {
+    display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 0.8rem;
+    background: var(--bg-primary); color: var(--text-secondary); border: none; cursor: pointer;
+  }
+  .segmented button.active { background: var(--color-accent); color: #fff; }
+  .param-bar {
+    display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end;
+    padding: 8px 12px; border-bottom: 1px solid var(--border-primary);
+  }
+  .param { display: flex; flex-direction: column; gap: 3px; font-size: 0.78rem; color: var(--text-secondary); }
+  .param input, .param select {
+    padding: 4px 6px; border: 1px solid var(--border-primary); border-radius: 4px;
+    background: var(--bg-primary); color: var(--text-primary);
+  }
+  .param-group {
+    font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em;
+    color: var(--text-tertiary); align-self: center;
+  }
+  .radios { display: flex; gap: 10px; flex-wrap: wrap; }
+  .radio { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; color: var(--text-secondary); }
+  .viz-tab-error { padding: 6px 12px; color: #b00020; background: rgba(176,0,32,0.08); font-size: 0.82rem; }
+  .viz-tab-body { flex: 1; min-height: 0; display: flex; min-width: 0; }
+  .viz-tab-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+  .viz-tab-chat { width: 420px; flex: 0 0 auto; border-left: 1px solid var(--border-primary); min-height: 0; }
+  .pane { height: 100%; }
+  .btn.active { background: var(--color-accent); color: #fff; border-color: transparent; }
+  .publish-panel {
+    border-bottom: 1px solid var(--border-primary); padding: 10px 12px;
+    background: var(--bg-secondary); display: flex; flex-direction: column; gap: 8px; font-size: 0.85rem;
+  }
+  .publish-panel label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+  .publish-panel select { padding: 4px 6px; border: 1px solid var(--border-primary); border-radius: 4px; background: var(--bg-primary); color: var(--text-primary); }
+  .publish-consent { margin: 0; color: var(--text-secondary); }
+  .consent-check { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+  .publish-actions { display: flex; gap: 8px; }
+  .publish-err { color: #b00020; margin: 0; }
+  .publish-ok { color: #1b7f3b; margin: 0; }
+  :global(.spin) { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>

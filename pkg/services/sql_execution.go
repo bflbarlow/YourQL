@@ -190,9 +190,44 @@ func ExecuteSQLWithMode(conn *models.DataSource, sqlQuery string, isExploration 
 	return executeSQLWithMode(conn, sqlQuery, isExploration)
 }
 
+// ExecuteSQLWithParams is the exported parameterized wrapper used by the viz
+// page executor (pkg/vizpages via pkg/services). It is the single read-only
+// choke point extended with bound arguments.
+func ExecuteSQLWithParams(conn *models.DataSource, sqlQuery string, args []any, isExploration bool) (*QueryResult, error) {
+	return executeSQLWithParams(conn, sqlQuery, args, isExploration)
+}
+
 // executeSQLWithMode is like executeSQL but allows specifying exploration mode.
+// It is a thin wrapper over executeSQLWithParams so there is exactly one driver
+// dispatch and one ValidateReadOnlySQL call site.
 func executeSQLWithMode(conn *models.DataSource, sqlQuery string, isExploration bool) (*QueryResult, error) {
+	return executeSQLWithParams(conn, sqlQuery, nil, isExploration)
+}
+
+// executeSQLWithParams is the parameterized form of executeSQLWithMode. It
+// shares the same validation and driver dispatch; it does not create a second
+// execution path. When args is nil it is byte-for-byte the existing behavior.
+// Arguments are bound by the driver; they are never interpolated into the SQL.
+func executeSQLWithParams(conn *models.DataSource, sqlQuery string, args []any, isExploration bool) (result *QueryResult, err error) {
+	// Detailed logging: capture the exact query sent and the data returned.
+	// Wrapped in a defer so every return path (including native-driver branches)
+	// is logged. Captured AFTER applyDefaultLimit, so it is the SQL that is
+	// actually executed.
 	sqlQuery = applyDefaultLimit(sqlQuery, conn, isExploration)
+
+	if DiagnosticLoggingEnabled() {
+		start := time.Now()
+		summary := diagDataSourceName(conn)
+		reqPayload := diagQueryRequest(sqlQuery, args)
+		defer func() {
+			ms := time.Since(start).Milliseconds()
+			if err != nil {
+				DiagnosticLog(DiagCategoryDataSource, "error", summary, reqPayload, ms, err.Error(), 0)
+				return
+			}
+			DiagnosticLog(DiagCategoryDataSource, "response", summary, diagQueryResponse(result), ms, "", 0)
+		}()
+	}
 
 	// Enforce the Data Source Read-Only Invariant for every query —
 	// exploration and final alike — before anything reaches a driver.
@@ -210,6 +245,18 @@ func executeSQLWithMode(conn *models.DataSource, sqlQuery string, isExploration 
 	// Check if the driver supports native query execution (e.g., BigQuery)
 	driver, _ := GetDriver(conn.Type)
 	if nq, ok := driver.(NativeQuerier); ok {
+		if len(args) > 0 {
+			npq, ok := driver.(NativeParamQuerier)
+			if !ok {
+				return nil, fmt.Errorf("data source type %q does not support parameterized queries", conn.Type)
+			}
+			columns, rows, err := npq.QueryRowsNativeParams(conn, sqlQuery, args)
+			if err != nil {
+				return nil, fmt.Errorf("query execution failed: %w", err)
+			}
+			_ = nq.CloseNative(conn)
+			return &QueryResult{Columns: columns, Rows: rows, RowCount: len(rows)}, nil
+		}
 		return executeNativeQuery(nq, conn, sqlQuery)
 	}
 
@@ -222,7 +269,7 @@ func executeSQLWithMode(conn *models.DataSource, sqlQuery string, isExploration 
 	db.SetConnMaxLifetime(30 * time.Second)
 	db.SetMaxOpenConns(5)
 
-	rows, err := db.Query(sqlQuery)
+	rows, err := db.Query(sqlQuery, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query execution failed: %w", err)
 	}
@@ -695,6 +742,76 @@ func backoffDuration(attempt int) time.Duration {
 	// Add ±25% jitter
 	jitter := time.Duration(float64(backoff) * 0.5 * (rand.Float64() - 0.5))
 	return backoff + jitter
+}
+
+// diagDataSourceName returns a human label for a data source, used as the
+// summary of a diagnostic log record.
+func diagDataSourceName(conn *models.DataSource) string {
+	if conn == nil {
+		return "unknown data source"
+	}
+	name := conn.Name
+	if name == "" {
+		name = fmt.Sprintf("#%d", conn.ID)
+	}
+	return fmt.Sprintf("%s [%s]", name, conn.Type)
+}
+
+// diagQueryRequest formats the SQL and bound parameters for the log.
+func diagQueryRequest(sqlText string, args []any) string {
+	var sb strings.Builder
+	sb.WriteString("SQL:\n")
+	sb.WriteString(sqlText)
+	if len(args) > 0 {
+		sb.WriteString("\n\nPARAMETERS:\n")
+		b, err := json.MarshalIndent(args, "", "  ")
+		if err == nil {
+			sb.Write(b)
+		} else {
+			sb.WriteString(fmt.Sprintf("%v", args))
+		}
+	}
+	return sb.String()
+}
+
+// diagQueryResponse formats the returned columns and row data as JSON. Row
+// data is capped so a very large result set cannot balloon the database; the
+// truncation is stated explicitly in the payload.
+func diagQueryResponse(res *QueryResult) string {
+	if res == nil {
+		return ""
+	}
+	const maxDiagRows = 2000
+
+	var sb strings.Builder
+	sb.WriteString(fmt.Sprintf("%d row(s)\nColumns: %s\n\n", res.RowCount, strings.Join(res.Columns, ", ")))
+
+	rows := res.Rows
+	truncated := false
+	if len(rows) > maxDiagRows {
+		rows = rows[:maxDiagRows]
+		truncated = true
+	}
+	objs := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		o := make(map[string]any, len(res.Columns))
+		for i, col := range res.Columns {
+			if i < len(row) {
+				o[col] = row[i]
+			}
+		}
+		objs = append(objs, o)
+	}
+	b, err := json.MarshalIndent(objs, "", "  ")
+	if err == nil {
+		sb.Write(b)
+	} else {
+		sb.WriteString(fmt.Sprintf("<unencodable: %v>", err))
+	}
+	if truncated {
+		sb.WriteString(fmt.Sprintf("\n…[showing first %d of %d rows]", maxDiagRows, res.RowCount))
+	}
+	return sb.String()
 }
 
 // sanitizeSQLError strips embedded DSN credentials from database driver

@@ -302,6 +302,120 @@ func migrate() error {
 			FOREIGN KEY (skill_id) REFERENCES skills(id) ON DELETE CASCADE,
 			UNIQUE(conversation_id, skill_id)
 		)`,
+
+		// Viz Pages (v0.6.0) — saved three-artifact bundles (YAML + SQL + HTML).
+		// Additive and idempotent; existing tables are untouched.
+		`CREATE TABLE IF NOT EXISTS viz_pages (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT NOT NULL,
+			description TEXT NOT NULL DEFAULT '',
+			data_source_id INTEGER NOT NULL,
+			yaml_text TEXT NOT NULL,
+			sql_text TEXT NOT NULL,
+			html_text TEXT NOT NULL,
+			manifest_json TEXT NOT NULL DEFAULT '{}',
+			bundle_hash TEXT NOT NULL DEFAULT '',
+			query_count INTEGER NOT NULL DEFAULT 0,
+			library_ids TEXT NOT NULL DEFAULT '',
+			llm_provider_id INTEGER,
+			refresh_mode TEXT NOT NULL DEFAULT 'manual',
+			refresh_interval_seconds INTEGER NOT NULL DEFAULT 0,
+			last_run_id INTEGER,
+			last_run_at DATETIME,
+			last_run_status TEXT NOT NULL DEFAULT 'never',
+			last_run_error TEXT,
+			last_run_duration_ms INTEGER NOT NULL DEFAULT 0,
+			last_row_count INTEGER NOT NULL DEFAULT 0,
+			pinned INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL DEFAULT 'active',
+			version INTEGER NOT NULL DEFAULT 1,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			deleted_at DATETIME,
+			FOREIGN KEY (data_source_id) REFERENCES data_sources(id) ON DELETE RESTRICT,
+			FOREIGN KEY (llm_provider_id) REFERENCES llm_providers(id) ON DELETE SET NULL,
+			FOREIGN KEY (last_run_id) REFERENCES viz_page_runs(id) ON DELETE SET NULL
+		)`,
+
+		`CREATE TABLE IF NOT EXISTS viz_page_runs (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			viz_page_id INTEGER NOT NULL,
+			trigger TEXT NOT NULL,
+			status TEXT NOT NULL DEFAULT 'pending',
+			bundle_hash TEXT NOT NULL DEFAULT '',
+			sql_text TEXT NOT NULL DEFAULT '',
+			parameter_values_json TEXT NOT NULL DEFAULT '{}',
+			result_json TEXT,
+			result_meta_json TEXT,
+			row_count INTEGER NOT NULL DEFAULT 0,
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			error_message TEXT,
+			started_at DATETIME NOT NULL,
+			finished_at DATETIME,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (viz_page_id) REFERENCES viz_pages(id) ON DELETE CASCADE
+		)`,
+
+		`CREATE TABLE IF NOT EXISTS viz_page_assets (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			library_id TEXT NOT NULL,
+			version TEXT NOT NULL,
+			kind TEXT NOT NULL,
+			sha256 TEXT NOT NULL,
+			integrity TEXT NOT NULL DEFAULT '',
+			license TEXT NOT NULL DEFAULT '',
+			source_url TEXT NOT NULL DEFAULT '',
+			content BLOB NOT NULL,
+			fetched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (library_id, version, kind)
+		)`,
+
+		`CREATE TABLE IF NOT EXISTS viz_page_publications (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			viz_page_id INTEGER NOT NULL,
+			remote_url TEXT NOT NULL DEFAULT '',
+			remote_id TEXT NOT NULL DEFAULT '',
+			bundle_hash TEXT NOT NULL DEFAULT '',
+			mode TEXT NOT NULL DEFAULT 'snapshot',
+			visibility TEXT NOT NULL DEFAULT 'private',
+			status TEXT NOT NULL DEFAULT 'pending',
+			error_message TEXT,
+			published_at DATETIME,
+			updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (viz_page_id, remote_id),
+			FOREIGN KEY (viz_page_id) REFERENCES viz_pages(id) ON DELETE CASCADE
+		)`,
+
+		`CREATE TABLE IF NOT EXISTS viz_page_parameters (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			viz_page_id INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			type TEXT NOT NULL,
+			label TEXT NOT NULL DEFAULT '',
+			default_value TEXT,
+			required INTEGER NOT NULL DEFAULT 0,
+			options_json TEXT,
+			sort_order INTEGER NOT NULL DEFAULT 0,
+			UNIQUE (viz_page_id, name),
+			FOREIGN KEY (viz_page_id) REFERENCES viz_pages(id) ON DELETE CASCADE
+		)`,
+
+		// Diagnostic log (detailed logging) — a forensic record of everything
+		// sent and received: LLM requests/responses (raw JSON), data-source
+		// queries and their result data, and Viz Page builder rounds. Only
+		// written when "detailed logging" is enabled in Settings. Additive and
+		// idempotent; existing tables are untouched.
+		`CREATE TABLE IF NOT EXISTS diagnostic_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			created_at TEXT NOT NULL DEFAULT '',
+			category TEXT NOT NULL DEFAULT '',
+			direction TEXT NOT NULL DEFAULT '',
+			summary TEXT NOT NULL DEFAULT '',
+			payload TEXT NOT NULL DEFAULT '',
+			duration_ms INTEGER NOT NULL DEFAULT 0,
+			error TEXT NOT NULL DEFAULT '',
+			conversation_id INTEGER NOT NULL DEFAULT 0
+		)`,
 	}
 
 	for _, ddl := range tables {
@@ -370,6 +484,28 @@ func migrate() error {
 		return err
 	})
 
+	// Viz Page indexes (v0.6.0). The tables themselves are in the `tables`
+	// slice above (created with CREATE TABLE IF NOT EXISTS on every launch);
+	// this migration records the indexes so they are created exactly once.
+	_ = runMigration("create_viz_pages", func() error {
+		indexes := []string{
+			`CREATE INDEX IF NOT EXISTS idx_viz_pages_data_source ON viz_pages(data_source_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_pages_status ON viz_pages(status)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_pages_pinned ON viz_pages(pinned)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_page_runs_viz_page_id ON viz_page_runs(viz_page_id, created_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_page_runs_status ON viz_page_runs(status)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_page_assets_lib ON viz_page_assets(library_id, version)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_page_publications_viz_page_id ON viz_page_publications(viz_page_id)`,
+			`CREATE INDEX IF NOT EXISTS idx_viz_page_parameters_viz_page_id ON viz_page_parameters(viz_page_id, sort_order)`,
+		}
+		for _, idx := range indexes {
+			if _, err := DB.Exec(idx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+
 	// Tags and conversation_tags tables — discussion search and organization
 	_ = runMigration("create_tags", func() error {
 		_, err := DB.Exec(`CREATE TABLE IF NOT EXISTS tags (
@@ -389,6 +525,57 @@ func migrate() error {
 			UNIQUE(conversation_id, tag_id)
 		)`)
 		return err
+	})
+
+	// Viz page tags — mirrors conversation_tags so viz pages can be organized
+	// and searched the same way discussions are. Additive and idempotent.
+	_ = runMigration("create_viz_page_tags", func() error {
+		if _, err := DB.Exec(`CREATE TABLE IF NOT EXISTS viz_page_tags (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			viz_page_id INTEGER NOT NULL,
+			tag_id INTEGER NOT NULL,
+			FOREIGN KEY (viz_page_id) REFERENCES viz_pages(id) ON DELETE CASCADE,
+			FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE,
+			UNIQUE(viz_page_id, tag_id)
+		)`); err != nil {
+			return err
+		}
+		_, err := DB.Exec(`CREATE INDEX IF NOT EXISTS idx_viz_page_tags_tag ON viz_page_tags(tag_id)`)
+		return err
+	})
+
+	// Per-viz-page chat: a persistent discussion thread attached to a viz page,
+	// used to talk about and change the report. Additive and idempotent.
+	_ = runMigration("create_viz_page_chat", func() error {
+		_, err := DB.Exec(`CREATE TABLE IF NOT EXISTS viz_page_chat_messages (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			viz_page_id INTEGER NOT NULL,
+			role TEXT NOT NULL,
+			content TEXT NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			FOREIGN KEY (viz_page_id) REFERENCES viz_pages(id) ON DELETE CASCADE
+		)`)
+		if err != nil {
+			return err
+		}
+		_, err = DB.Exec(`CREATE INDEX IF NOT EXISTS idx_viz_page_chat_viz_page ON viz_page_chat_messages(viz_page_id, id)`)
+		return err
+	})
+
+	// Diagnostic log indexes (detailed logging). The table itself is created in
+	// the `tables` slice above (CREATE TABLE IF NOT EXISTS on every launch);
+	// this migration records the indexes so they are created exactly once.
+	_ = runMigration("create_diagnostic_log", func() error {
+		indexes := []string{
+			`CREATE INDEX IF NOT EXISTS idx_diagnostic_log_created ON diagnostic_log(created_at)`,
+			`CREATE INDEX IF NOT EXISTS idx_diagnostic_log_category ON diagnostic_log(category, direction)`,
+		}
+		for _, idx := range indexes {
+			if _, err := DB.Exec(idx); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 
 	return nil

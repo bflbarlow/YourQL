@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"YourQL/pkg/models"
+	"YourQL/pkg/services"
 
 	"github.com/joho/godotenv"
 	"github.com/wailsapp/wails/v2"
@@ -25,6 +27,11 @@ var assets embed.FS
 // appVersion is set at build time via -ldflags "-X main.appVersion=$(git describe --tags --abbrev=0)".
 // Falls back to "dev" for local development (wails dev) and signals the updater to skip itself.
 var appVersion = "dev"
+
+// onlineBaseURL is the hosted YourQL Online endpoint, optionally pinned at
+// build time via -ldflags "-X main.onlineBaseURL=https://...". Empty keeps the
+// services default; users may still override it per-install in Settings.
+var onlineBaseURL = ""
 
 // logFile holds the handle to the diagnostic log file (nil when logging is disabled).
 var logFile *os.File
@@ -85,6 +92,31 @@ func getLoggingEnabledFromDB() (bool, error) {
 	return value == "true", nil
 }
 
+// loadDotEnv loads .env from the working directory and, if present, from
+// ~/.yourql/.env. The second location matters for a double-clicked .app, which
+// launchd starts with cwd=/ and so cannot see a repo-local .env. Missing files
+// are ignored; existing env vars are not overwritten.
+func loadDotEnv() {
+	paths := []string{".env"}
+	if home, err := os.UserHomeDir(); err == nil {
+		paths = append(paths, filepath.Join(home, ".yourql", ".env"))
+	}
+	loaded := false
+	for _, p := range paths {
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		if err := godotenv.Load(p); err != nil {
+			slog.Warn("could not load .env", "path", p, "error", err)
+			continue
+		}
+		loaded = true
+	}
+	if !loaded {
+		slog.Info("no .env file found, skipping")
+	}
+}
+
 func main() {
 	// Headless flags (--headless, --port, --db-path).
 	// Off by default — every existing launch path (wails dev, wails build,
@@ -94,9 +126,16 @@ func main() {
 	dbPathFlag := flag.String("db-path", "", "explicit app database path for headless mode")
 	flag.Parse()
 
-	// Load .env file if present (ignored if not found)
-	if err := godotenv.Load(); err != nil {
-		slog.Info("No .env file found, skipping")
+	// Load .env (if present), then let YOURQL_ONLINE_BASE_URL point this build
+	// at a specific YourQL Online endpoint — e.g. the local dev server.
+	loadDotEnv()
+	if v := strings.TrimSpace(os.Getenv("YOURQL_ONLINE_BASE_URL")); v != "" {
+		if err := services.ValidateBaseURL(v); err != nil {
+			slog.Warn("ignoring YOURQL_ONLINE_BASE_URL", "error", err, "value", v)
+		} else {
+			services.SetForcedOnlineBaseURL(v)
+			slog.Info("YourQL Online endpoint pinned by env", "base_url", v)
+		}
 	}
 
 	if *headlessFlag {

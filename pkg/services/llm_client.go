@@ -37,19 +37,30 @@ const (
 )
 
 // NewLLMClient creates an LLM client based on the provider configuration.
+// Every client is wrapped in retryingClient so transient upstream failures
+// (rate limits, 5xx, "server is shutting down") are retried automatically with
+// exponential backoff rather than aborting the caller outright.
 func NewLLMClient(provider *models.LLMProvider) (LLMClient, error) {
+	var (
+		client LLMClient
+		err    error
+	)
 	switch provider.Provider {
 	case "openai":
-		return NewOpenAIClient(provider)
+		client, err = NewOpenAIClient(provider)
 	case "anthropic":
-		return NewAnthropicClient(provider)
+		client, err = NewAnthropicClient(provider)
 	case "ollama":
-		return NewOllamaClient(provider)
+		client, err = NewOllamaClient(provider)
 	case "local":
-		return NewLocalClient(provider)
+		client, err = NewLocalClient(provider)
 	default:
 		return nil, fmt.Errorf("unsupported LLM provider: %s", provider.Provider)
 	}
+	if err != nil {
+		return nil, err
+	}
+	return &retryingClient{inner: client}, nil
 }
 
 func toOpenAIMessages(messages []ChatMessage) []map[string]string {

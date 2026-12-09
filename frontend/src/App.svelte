@@ -28,10 +28,12 @@
     GetAppSetting, SetAppSetting
   } from '../wailsjs/go/main/App.js'
   import { createDefaultConversation } from './lib/api.js'
-  import { MessageSquare, Settings, X, Search, ChevronRight, ChevronLeft, Plus, Info, Pin, PinOff, Tag } from 'lucide-svelte'
+  import { MessageSquare, Settings, X, Search, ChevronRight, ChevronLeft, Plus, Info, Pin, PinOff, Tag, BarChart3 } from 'lucide-svelte'
   import SettingsView from './components/settings/SettingsView.svelte'
   import ConversationView from './ConversationView.svelte'
   import MinimalistView from './MinimalistView.svelte'
+  import VizPagesView from './VizPagesView.svelte'
+  import VizPageTab from './VizPageTab.svelte'
   import ConversationSettingsDialog from './components/conversation/ConversationSettingsDialog.svelte'
   import TagPopover from './components/conversation/TagPopover.svelte'
   import Modal from './components/ui/Modal.svelte'
@@ -41,6 +43,7 @@
   import EmptyState from './components/ui/EmptyState.svelte'
 
   let activeView = $state('discussions')
+  let activeVizPageId = $state(null)
   let conversations = $state([])
   let llmProviders = $state([])
   let dataSources = $state([])
@@ -526,6 +529,17 @@
       </button>
 
       <button
+        class="nav-item {activeView === 'vizpages' || activeView === 'vizpage' ? 'active' : ''}"
+        onclick={() => activeView = 'vizpages'}
+        title="Viz Pages"
+      >
+        <span class="nav-icon"><BarChart3 size={18} /></span>
+        {#if !sidebarCollapsed}
+          <span>Viz Pages</span>
+        {/if}
+      </button>
+
+      <button
         class="nav-item {activeView === 'settings' ? 'active' : ''}"
         onclick={() => activeView = 'settings'}
         title="Settings"
@@ -724,6 +738,15 @@
         onBack={backToConversations}
         onMessageChange={(val) => userMessage = val}
         onGearClick={openActiveConversationSettings}
+      />
+    {:else if activeView === 'vizpages'}
+      <VizPagesView
+        onOpen={(id) => { activeVizPageId = id; activeView = 'vizpage' }}
+      />
+    {:else if activeView === 'vizpage'}
+      <VizPageTab
+        pageId={activeVizPageId}
+        onBack={() => { activeView = 'vizpages' }}
       />
     {:else if activeView === 'settings'}
       <SettingsView

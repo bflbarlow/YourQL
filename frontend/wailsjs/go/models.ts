@@ -522,6 +522,272 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class VizPage {
+	    id: number;
+	    name: string;
+	    description: string;
+	    data_source_id: number;
+	    yaml_text: string;
+	    sql_text: string;
+	    html_text: string;
+	    manifest_json: string;
+	    bundle_hash: string;
+	    query_count: number;
+	    library_ids: string;
+	    llm_provider_id?: number;
+	    refresh_mode: string;
+	    refresh_interval_seconds: number;
+	    last_run_id?: number;
+	    // Go type: time
+	    last_run_at?: any;
+	    last_run_status: string;
+	    last_run_error?: string;
+	    last_run_duration_ms: number;
+	    last_row_count: number;
+	    pinned: boolean;
+	    status: string;
+	    version: number;
+	    tags?: string[];
+	    // Go type: time
+	    created_at: any;
+	    // Go type: time
+	    updated_at: any;
+	    // Go type: time
+	    deleted_at?: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.data_source_id = source["data_source_id"];
+	        this.yaml_text = source["yaml_text"];
+	        this.sql_text = source["sql_text"];
+	        this.html_text = source["html_text"];
+	        this.manifest_json = source["manifest_json"];
+	        this.bundle_hash = source["bundle_hash"];
+	        this.query_count = source["query_count"];
+	        this.library_ids = source["library_ids"];
+	        this.llm_provider_id = source["llm_provider_id"];
+	        this.refresh_mode = source["refresh_mode"];
+	        this.refresh_interval_seconds = source["refresh_interval_seconds"];
+	        this.last_run_id = source["last_run_id"];
+	        this.last_run_at = this.convertValues(source["last_run_at"], null);
+	        this.last_run_status = source["last_run_status"];
+	        this.last_run_error = source["last_run_error"];
+	        this.last_run_duration_ms = source["last_run_duration_ms"];
+	        this.last_row_count = source["last_row_count"];
+	        this.pinned = source["pinned"];
+	        this.status = source["status"];
+	        this.version = source["version"];
+	        this.tags = source["tags"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	        this.deleted_at = this.convertValues(source["deleted_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VizPageChatMessage {
+	    id: number;
+	    viz_page_id: number;
+	    role: string;
+	    content: string;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageChatMessage(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.role = source["role"];
+	        this.content = source["content"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VizPageParameter {
+	    id: number;
+	    viz_page_id: number;
+	    name: string;
+	    type: string;
+	    label: string;
+	    default_value: string;
+	    required: boolean;
+	    options_json: string;
+	    sort_order: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageParameter(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.name = source["name"];
+	        this.type = source["type"];
+	        this.label = source["label"];
+	        this.default_value = source["default_value"];
+	        this.required = source["required"];
+	        this.options_json = source["options_json"];
+	        this.sort_order = source["sort_order"];
+	    }
+	}
+	export class VizPagePublication {
+	    id: number;
+	    viz_page_id: number;
+	    remote_url: string;
+	    remote_id: string;
+	    bundle_hash: string;
+	    mode: string;
+	    visibility: string;
+	    status: string;
+	    error_message?: string;
+	    // Go type: time
+	    published_at?: any;
+	    // Go type: time
+	    updated_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPagePublication(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.remote_url = source["remote_url"];
+	        this.remote_id = source["remote_id"];
+	        this.bundle_hash = source["bundle_hash"];
+	        this.mode = source["mode"];
+	        this.visibility = source["visibility"];
+	        this.status = source["status"];
+	        this.error_message = source["error_message"];
+	        this.published_at = this.convertValues(source["published_at"], null);
+	        this.updated_at = this.convertValues(source["updated_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VizPageRun {
+	    id: number;
+	    viz_page_id: number;
+	    trigger: string;
+	    status: string;
+	    bundle_hash: string;
+	    sql_text: string;
+	    parameter_values_json: string;
+	    result_json?: string;
+	    result_meta_json?: string;
+	    row_count: number;
+	    duration_ms: number;
+	    error_message?: string;
+	    // Go type: time
+	    started_at: any;
+	    // Go type: time
+	    finished_at?: any;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageRun(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.trigger = source["trigger"];
+	        this.status = source["status"];
+	        this.bundle_hash = source["bundle_hash"];
+	        this.sql_text = source["sql_text"];
+	        this.parameter_values_json = source["parameter_values_json"];
+	        this.result_json = source["result_json"];
+	        this.result_meta_json = source["result_meta_json"];
+	        this.row_count = source["row_count"];
+	        this.duration_ms = source["duration_ms"];
+	        this.error_message = source["error_message"];
+	        this.started_at = this.convertValues(source["started_at"], null);
+	        this.finished_at = this.convertValues(source["finished_at"], null);
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 
@@ -557,6 +823,32 @@ export namespace services {
 	        this.default_port = source["default_port"];
 	    }
 	}
+	export class LibraryEntry {
+	    id: string;
+	    version: string;
+	    global: string;
+	    js_url: string;
+	    css_url?: string;
+	    integrity?: string;
+	    license: string;
+	    vendored: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new LibraryEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.version = source["version"];
+	        this.global = source["global"];
+	        this.js_url = source["js_url"];
+	        this.css_url = source["css_url"];
+	        this.integrity = source["integrity"];
+	        this.license = source["license"];
+	        this.vendored = source["vendored"];
+	    }
+	}
 	export class UpdateInfo {
 	    current_version: string;
 	    latest_version: string;
@@ -579,6 +871,396 @@ export namespace services {
 	        this.download_url = source["download_url"];
 	        this.asset_checksum = source["asset_checksum"];
 	        this.published_at = source["published_at"];
+	    }
+	}
+	export class VizPageBuilderTurn {
+	    role: string;
+	    content: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageBuilderTurn(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.role = source["role"];
+	        this.content = source["content"];
+	    }
+	}
+	export class VizPageInput {
+	    yaml_text: string;
+	    sql_text: string;
+	    html_text: string;
+	    llm_provider_id?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.yaml_text = source["yaml_text"];
+	        this.sql_text = source["sql_text"];
+	        this.html_text = source["html_text"];
+	        this.llm_provider_id = source["llm_provider_id"];
+	    }
+	}
+	export class VizPageBuilderConfig {
+	    data_source_id: number;
+	    provider_id?: number;
+	    prompt: string;
+	    description: string;
+	    current?: VizPageInput;
+	    theme: string;
+	    max_iterations: number;
+	    viz_page_id?: number;
+	    history?: VizPageBuilderTurn[];
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageBuilderConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.data_source_id = source["data_source_id"];
+	        this.provider_id = source["provider_id"];
+	        this.prompt = source["prompt"];
+	        this.description = source["description"];
+	        this.current = this.convertValues(source["current"], VizPageInput);
+	        this.theme = source["theme"];
+	        this.max_iterations = source["max_iterations"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.history = this.convertValues(source["history"], VizPageBuilderTurn);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VizPageRefreshResult {
+	    viz_page_id: number;
+	    run_id: number;
+	    status: string;
+	    bundle_hash: string;
+	    document: string;
+	    nonce: string;
+	    payload?: vizpages.Payload;
+	    query_meta: vizpages.QueryMeta[];
+	    row_count: number;
+	    duration_ms: number;
+	    error?: vizpages.RunError;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageRefreshResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.viz_page_id = source["viz_page_id"];
+	        this.run_id = source["run_id"];
+	        this.status = source["status"];
+	        this.bundle_hash = source["bundle_hash"];
+	        this.document = source["document"];
+	        this.nonce = source["nonce"];
+	        this.payload = this.convertValues(source["payload"], vizpages.Payload);
+	        this.query_meta = this.convertValues(source["query_meta"], vizpages.QueryMeta);
+	        this.row_count = source["row_count"];
+	        this.duration_ms = source["duration_ms"];
+	        this.error = this.convertValues(source["error"], vizpages.RunError);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class VizPageBuilderResult {
+	    yaml_text: string;
+	    sql_text: string;
+	    html_text: string;
+	    summary: string;
+	    viz_page_id?: number;
+	    preview?: VizPageRefreshResult;
+	    validation?: vizpages.ValidationError[];
+	    llm_provider_id?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageBuilderResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.yaml_text = source["yaml_text"];
+	        this.sql_text = source["sql_text"];
+	        this.html_text = source["html_text"];
+	        this.summary = source["summary"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.preview = this.convertValues(source["preview"], VizPageRefreshResult);
+	        this.validation = this.convertValues(source["validation"], vizpages.ValidationError);
+	        this.llm_provider_id = source["llm_provider_id"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class VizPageChatResult {
+	    page?: models.VizPage;
+	    messages: models.VizPageChatMessage[];
+	    updated: boolean;
+	    validation?: vizpages.ValidationError[];
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageChatResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.page = this.convertValues(source["page"], models.VizPage);
+	        this.messages = this.convertValues(source["messages"], models.VizPageChatMessage);
+	        this.updated = source["updated"];
+	        this.validation = this.convertValues(source["validation"], vizpages.ValidationError);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class VizPageSettingsInput {
+	    name: string;
+	    description: string;
+	    data_source_id: number;
+	    llm_provider_id?: number;
+	    refresh_mode: string;
+	    refresh_interval_seconds: number;
+	    status: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageSettingsInput(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.description = source["description"];
+	        this.data_source_id = source["data_source_id"];
+	        this.llm_provider_id = source["llm_provider_id"];
+	        this.refresh_mode = source["refresh_mode"];
+	        this.refresh_interval_seconds = source["refresh_interval_seconds"];
+	        this.status = source["status"];
+	    }
+	}
+
+}
+
+export namespace vizpages {
+	
+	export class PageInfo {
+	    id: number;
+	    name: string;
+	    description: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PageInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.description = source["description"];
+	    }
+	}
+	export class QueryResultData {
+	    columns: string[];
+	    rows: any[][];
+	    index: Record<string, number>;
+	    row_count: number;
+	    truncated: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new QueryResultData(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.columns = source["columns"];
+	        this.rows = source["rows"];
+	        this.index = source["index"];
+	        this.row_count = source["row_count"];
+	        this.truncated = source["truncated"];
+	    }
+	}
+	export class RunInfo {
+	    id: number;
+	    started_at: string;
+	    duration_ms: number;
+	    row_count: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new RunInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.started_at = source["started_at"];
+	        this.duration_ms = source["duration_ms"];
+	        this.row_count = source["row_count"];
+	    }
+	}
+	export class Payload {
+	    version: number;
+	    page: PageInfo;
+	    bundle_hash: string;
+	    params: Record<string, string>;
+	    filters: Record<string, string>;
+	    theme: string;
+	    run: RunInfo;
+	    queries: Record<string, QueryResultData>;
+	
+	    static createFrom(source: any = {}) {
+	        return new Payload(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.page = this.convertValues(source["page"], PageInfo);
+	        this.bundle_hash = source["bundle_hash"];
+	        this.params = source["params"];
+	        this.filters = source["filters"];
+	        this.theme = source["theme"];
+	        this.run = this.convertValues(source["run"], RunInfo);
+	        this.queries = this.convertValues(source["queries"], QueryResultData, true);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class QueryMeta {
+	    name: string;
+	    row_count: number;
+	    duration_ms: number;
+	    truncated: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new QueryMeta(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.row_count = source["row_count"];
+	        this.duration_ms = source["duration_ms"];
+	        this.truncated = source["truncated"];
+	        this.error = source["error"];
+	    }
+	}
+	
+	export class RunError {
+	    category: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RunError(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.category = source["category"];
+	        this.message = source["message"];
+	    }
+	}
+	
+	export class ValidationError {
+	    artifact: string;
+	    field?: string;
+	    message: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ValidationError(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.artifact = source["artifact"];
+	        this.field = source["field"];
+	        this.message = source["message"];
 	    }
 	}
 

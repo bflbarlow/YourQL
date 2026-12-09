@@ -3,10 +3,15 @@
 import {services} from '../models';
 import {models} from '../models';
 import {main} from '../models';
+import {vizpages} from '../models';
 
 export function AddTagToConversation(arg1:number,arg2:string):Promise<void>;
 
+export function AddTagToVizPage(arg1:number,arg2:string):Promise<void>;
+
 export function ArchiveConversation(arg1:number):Promise<void>;
+
+export function BuildVizPage(arg1:services.VizPageBuilderConfig):Promise<services.VizPageBuilderResult>;
 
 export function CancelGoogleSheetsAuth(arg1:number):Promise<void>;
 
@@ -14,11 +19,19 @@ export function CancelGoogleSheetsAuthTemp(arg1:string):Promise<void>;
 
 export function CancelProcessing(arg1:number):Promise<void>;
 
+export function CancelVizPageBuild():Promise<void>;
+
+export function CancelVizPageRun(arg1:number):Promise<void>;
+
 export function CheckForUpdate():Promise<services.UpdateInfo>;
 
 export function ClearConversationMessages(arg1:number):Promise<void>;
 
+export function ClearDetailedLog():Promise<void>;
+
 export function ClearLog():Promise<void>;
+
+export function ClearVizPageChat(arg1:number):Promise<void>;
 
 export function CreateAndSwitchToNewDatabase(arg1:string):Promise<void>;
 
@@ -30,6 +43,8 @@ export function CreateLLMProvider(arg1:string,arg2:string,arg3:string,arg4:strin
 
 export function CreateSkill(arg1:string,arg2:string):Promise<models.Skill>;
 
+export function CreateVizPage(arg1:services.VizPageInput):Promise<models.VizPage>;
+
 export function DeleteConversation(arg1:number):Promise<void>;
 
 export function DeleteDataSource(arg1:number):Promise<void>;
@@ -37,6 +52,8 @@ export function DeleteDataSource(arg1:number):Promise<void>;
 export function DeleteLLMProvider(arg1:number):Promise<void>;
 
 export function DeleteSkill(arg1:number):Promise<void>;
+
+export function DeleteVizPage(arg1:number):Promise<void>;
 
 export function DetectModelMaxTokens(arg1:number):Promise<number>;
 
@@ -52,7 +69,17 @@ export function ExportConversationPDF():Promise<void>;
 
 export function ExportDatabase(arg1:string,arg2:Array<string>,arg3:boolean):Promise<string>;
 
+export function ExportDetailedLog():Promise<string>;
+
 export function ExportLog():Promise<string>;
+
+export function ExportVizPageBundle(arg1:number,arg2:boolean):Promise<string>;
+
+export function ExportVizPageCSV(arg1:number):Promise<Record<string, string>>;
+
+export function ExportVizPageHTML(arg1:number):Promise<string>;
+
+export function ExportVizPageMarkdown(arg1:number):Promise<string>;
 
 export function GetActiveDatabaseInfo():Promise<services.ActiveDatabaseInfo>;
 
@@ -66,17 +93,39 @@ export function GetConversationMessages(arg1:number):Promise<Array<models.Conver
 
 export function GetConversationSkillIDs(arg1:number):Promise<Array<number>>;
 
+export function GetDetailedLogCount():Promise<number>;
+
+export function GetDetailedLoggingEnabled():Promise<boolean>;
+
 export function GetDiscussionDefaults():Promise<models.DiscussionDefaults>;
 
 export function GetGeneralSettings():Promise<main.GeneralSettings>;
 
+export function GetLastVizPageResult(arg1:number):Promise<vizpages.Payload>;
+
 export function GetLoggingEnabled():Promise<boolean>;
+
+export function GetOnlineAccount():Promise<Record<string, any>>;
+
+export function GetOnlineKeychainSettings():Promise<Record<string, any>>;
 
 export function GetSchemaPreview(arg1:number):Promise<main.SchemaPreview>;
 
 export function GetSupportedDBTypes():Promise<Array<services.DBTypeInfo>>;
 
 export function GetTagsForConversation(arg1:number):Promise<Array<string>>;
+
+export function GetTagsForVizPage(arg1:number):Promise<Array<string>>;
+
+export function GetVizPage(arg1:number):Promise<models.VizPage>;
+
+export function GetVizPageDocument(arg1:number):Promise<services.VizPageRefreshResult>;
+
+export function GetVizPageParameters(arg1:number):Promise<Array<models.VizPageParameter>>;
+
+export function GetVizPagePublication(arg1:number):Promise<models.VizPagePublication>;
+
+export function GetVizPageRegistry():Promise<Array<services.LibraryEntry>>;
 
 export function ListAllTags():Promise<Array<string>>;
 
@@ -90,7 +139,15 @@ export function ListLLMProviders():Promise<Array<main.LLMProviderSetting>>;
 
 export function ListSkills():Promise<Array<models.Skill>>;
 
+export function ListVizPageChatMessages(arg1:number):Promise<Array<models.VizPageChatMessage>>;
+
+export function ListVizPageRuns(arg1:number,arg2:number):Promise<Array<models.VizPageRun>>;
+
+export function ListVizPages(arg1:boolean):Promise<Array<models.VizPage>>;
+
 export function MigrateGoogleAuthConfig(arg1:string,arg2:number):Promise<void>;
+
+export function OpenOnlineTokenPage():Promise<void>;
 
 export function PerformUpgradeRestart():Promise<void>;
 
@@ -98,9 +155,17 @@ export function PickExistingDatabaseFile():Promise<string>;
 
 export function PickNewDatabaseLocation():Promise<string>;
 
+export function PrintVizPage():Promise<void>;
+
 export function ProcessUserMessage(arg1:number,arg2:string):Promise<void>;
 
+export function PublishVizPage(arg1:number,arg2:string,arg3:boolean):Promise<Record<string, any>>;
+
+export function RefreshVizPage(arg1:number,arg2:Record<string, string>,arg3:string):Promise<services.VizPageRefreshResult>;
+
 export function RemoveTagFromConversation(arg1:number,arg2:string):Promise<void>;
+
+export function RemoveTagFromVizPage(arg1:number,arg2:string):Promise<void>;
 
 export function ResetAgentLoopConfigKey(arg1:string):Promise<void>;
 
@@ -112,6 +177,8 @@ export function RestoreConversation(arg1:number):Promise<void>;
 
 export function RevokeGoogleSheetsAuth(arg1:number):Promise<void>;
 
+export function SaveVizPageHTML(arg1:number):Promise<string>;
+
 export function SetAgentLoopConfigKey(arg1:string,arg2:string):Promise<void>;
 
 export function SetAppSetting(arg1:string,arg2:string):Promise<void>;
@@ -122,9 +189,21 @@ export function SetDefaultDataSource(arg1:number):Promise<void>;
 
 export function SetDefaultLLMProvider(arg1:number):Promise<void>;
 
+export function SetDetailedLoggingEnabled(arg1:boolean):Promise<void>;
+
 export function SetLoggingEnabled(arg1:boolean):Promise<void>;
 
+export function SetOnlineBaseURL(arg1:string):Promise<void>;
+
+export function SetOnlineKeychainEnabled(arg1:boolean):Promise<void>;
+
 export function SetSkillActive(arg1:number,arg2:boolean):Promise<void>;
+
+export function SetVizPagePinned(arg1:number,arg2:boolean):Promise<void>;
+
+export function SetVizPageStatus(arg1:number,arg2:string):Promise<void>;
+
+export function SignOutOnline():Promise<void>;
 
 export function StartGoogleSheetsAuth(arg1:number):Promise<Record<string, any>>;
 
@@ -167,3 +246,11 @@ export function UpdateGeneralSettings(arg1:main.GeneralSettings):Promise<void>;
 export function UpdateLLMProvider(arg1:number,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number):Promise<void>;
 
 export function UpdateSkill(arg1:number,arg2:string,arg3:string):Promise<models.Skill>;
+
+export function UpdateVizPage(arg1:number,arg2:services.VizPageInput):Promise<models.VizPage>;
+
+export function UpdateVizPageSettings(arg1:number,arg2:services.VizPageSettingsInput):Promise<models.VizPage>;
+
+export function VerifyOnlineToken(arg1:string):Promise<Record<string, any>>;
+
+export function VizPageChat(arg1:number,arg2:number,arg3:string):Promise<services.VizPageChatResult>;

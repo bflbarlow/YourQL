@@ -4,6 +4,7 @@
   import {
     GetAppSetting, SetAppSetting,
     GetLoggingEnabled, SetLoggingEnabled, ExportLog, ClearLog,
+    GetDetailedLoggingEnabled, SetDetailedLoggingEnabled, ExportDetailedLog, ClearDetailedLog, GetDetailedLogCount,
     ExportDatabase
   } from '../../../../wailsjs/go/main/App.js'
   import { setThemeSelection, setAccent, applyScale, getScale, getThemeSelection, getAccent } from '../../../lib/theme.js'
@@ -27,6 +28,11 @@
   let loggingEnabled = $state(false)
   let loggingRestartNotice = $state(false)
   let loggingExportStatus = $state('')
+
+  // Detailed (forensic) logging state
+  let detailedLoggingEnabled = $state(false)
+  let detailedLogStatus = $state('')
+  let detailedLogCount = $state(0)
 
   // Database export state
   let exportFormat = $state('xlsx')
@@ -72,6 +78,7 @@
   loadAgentLoopEnabled()
   loadDbSwitcherPrefs()
   loadLoggingEnabled()
+  loadDetailedLogging()
   loadTimeoutSettings()
   initExportTables()
 
@@ -198,6 +205,68 @@
     } catch (e) {
       console.error('Failed to clear log:', e)
       loggingExportStatus = 'error'
+    }
+  }
+
+  async function loadDetailedLogging() {
+    try {
+      detailedLoggingEnabled = await GetDetailedLoggingEnabled()
+    } catch {
+      detailedLoggingEnabled = false
+    }
+    refreshDetailedLogCount()
+  }
+
+  async function refreshDetailedLogCount() {
+    try {
+      detailedLogCount = await GetDetailedLogCount()
+    } catch {
+      detailedLogCount = 0
+    }
+  }
+
+  async function toggleDetailedLogging() {
+    detailedLoggingEnabled = !detailedLoggingEnabled
+    try {
+      await SetDetailedLoggingEnabled(detailedLoggingEnabled)
+      detailedLogStatus = detailedLoggingEnabled ? 'enabled' : 'disabled'
+      refreshDetailedLogCount()
+    } catch (e) {
+      console.error('Failed to save detailed logging toggle:', e)
+      detailedLoggingEnabled = !detailedLoggingEnabled // revert
+    }
+  }
+
+  async function exportDetailedLog() {
+    detailedLogStatus = 'exporting'
+    try {
+      const result = await ExportDetailedLog()
+      if (result === 'empty') {
+        detailedLogStatus = 'empty'
+        return
+      }
+      if (result === '') {
+        detailedLogStatus = 'exported'
+        refreshDetailedLogCount()
+        return
+      }
+      console.error('Failed to export detailed log:', result)
+      detailedLogStatus = 'error'
+    } catch (e) {
+      console.error('Failed to export detailed log:', e)
+      detailedLogStatus = 'error'
+    }
+  }
+
+  async function clearDetailedLog() {
+    detailedLogStatus = 'clearing'
+    try {
+      await ClearDetailedLog()
+      detailedLogStatus = 'cleared'
+      refreshDetailedLogCount()
+    } catch (e) {
+      console.error('Failed to clear detailed log:', e)
+      detailedLogStatus = 'error'
     }
   }
 
@@ -387,6 +456,43 @@
       {:else if loggingExportStatus === 'empty'}
         <span class="muted">No log data</span>
       {:else if loggingExportStatus === 'error'}
+        <span class="bad">Failed</span>
+      {/if}
+    </div>
+
+    <div class="checkbox-group" style="margin-top: var(--space-md); border-top: 1px solid var(--border-primary); padding-top: var(--space-sm);">
+      <label>
+        <input type="checkbox" checked={detailedLoggingEnabled} onchange={toggleDetailedLogging} />
+        Log everything — detailed request/response logging
+      </label>
+      <p class="hint">
+        Records <strong>every</strong> LLM request and response (raw JSON), every query sent to your
+        data sources along with the rows returned, and every Viz Page builder round — into the local
+        database (<code>diagnostic_log</code> table). Takes effect immediately. Use while
+        troubleshooting; it can grow quickly.
+      </p>
+      <p class="hint" style="margin-top: 4px;">
+        <span class="muted">{detailedLogCount.toLocaleString()} record(s) stored.</span>
+      </p>
+    </div>
+    <div class="inline-actions">
+      <button class="btn btn-secondary" onclick={exportDetailedLog} disabled={detailedLogStatus === 'exporting'}>
+        {detailedLogStatus === 'exporting' ? 'Exporting…' : 'Export Detailed Log'}
+      </button>
+      <button class="btn btn-secondary" onclick={clearDetailedLog} disabled={detailedLogStatus === 'clearing'}>
+        {detailedLogStatus === 'clearing' ? 'Clearing…' : 'Clear Detailed Log'}
+      </button>
+      {#if detailedLogStatus === 'exported'}
+        <span class="ok">✓ Exported</span>
+      {:else if detailedLogStatus === 'cleared'}
+        <span class="ok">✓ Cleared</span>
+      {:else if detailedLogStatus === 'empty'}
+        <span class="muted">No log data</span>
+      {:else if detailedLogStatus === 'enabled'}
+        <span class="ok">✓ Detailed logging on</span>
+      {:else if detailedLogStatus === 'disabled'}
+        <span class="muted">Detailed logging off</span>
+      {:else if detailedLogStatus === 'error'}
         <span class="bad">Failed</span>
       {/if}
     </div>

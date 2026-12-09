@@ -34,3 +34,11 @@ type NativeQuerier interface {
 	PingNative(conn *models.DataSource) error
 	CloseNative(conn *models.DataSource) error
 }
+
+// NativeParamQuerier is an optional extension of NativeQuerier for drivers that
+// can bind query arguments natively (e.g., BigQuery query parameters). A
+// NativeQuerier that does not implement this interface rejects parameterized
+// queries with a clear error rather than silently ignoring the arguments.
+type NativeParamQuerier interface {
+	QueryRowsNativeParams(conn *models.DataSource, query string, args []any) ([]string, [][]interface{}, error)
+}

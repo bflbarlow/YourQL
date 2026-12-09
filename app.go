@@ -19,15 +19,18 @@ import (
 
 // App struct
 type App struct {
-	ctx             context.Context
-	activeCancels   map[uint]context.CancelFunc
-	activeCancelsMu sync.Mutex
+	ctx                  context.Context
+	activeCancels        map[uint]context.CancelFunc
+	activeCancelsMu      sync.Mutex
+	activeVizPageCancels map[int64]context.CancelFunc
+	activeVizPageMu      sync.Mutex
 }
 
 // NewApp creates a new App application struct
 func NewApp() *App {
 	return &App{
-		activeCancels: make(map[uint]context.CancelFunc),
+		activeCancels:        make(map[uint]context.CancelFunc),
+		activeVizPageCancels: make(map[int64]context.CancelFunc),
 	}
 }
 
@@ -39,9 +42,14 @@ func (a *App) startup(ctx context.Context) {
 	}
 	// Configure diagnostic file logging (reads logging_enabled from app_settings).
 	setupLogging()
+	// Configure detailed (forensic) logging: raw LLM traffic, data-source
+	// queries + data, and Viz Page builder rounds → diagnostic_log table.
+	services.InitDiagnosticLogging()
 	// Wire the build-time-injected version into services so export metadata
 	// can include the real app version (ldflags, or "dev" fallback).
 	services.SetAppVersionGetter(func() string { return appVersion })
+	// Pin the hosted YourQL Online endpoint when a build sets it.
+	services.SetDefaultOnlineBaseURL(onlineBaseURL)
 }
 
 // registerCancel stores a cancel function for a conversation.
@@ -1154,6 +1162,68 @@ func (a *App) ClearLog() error {
 
 	slog.Info("log file cleared", "path", logPath)
 	return nil
+}
+
+// GetDetailedLoggingEnabled reports whether detailed (forensic) logging is on.
+// Detailed logging records every LLM request/response (raw JSON), every
+// data-source query and its result data, and every Viz Page builder round to
+// the diagnostic_log table.
+func (a *App) GetDetailedLoggingEnabled() (bool, error) {
+	val, err := services.GetAppSetting("detailed_logging_enabled")
+	if err != nil {
+		return false, err
+	}
+	return val == "true", nil
+}
+
+// SetDetailedLoggingEnabled turns detailed logging on/off. Takes effect
+// immediately (no restart required).
+func (a *App) SetDetailedLoggingEnabled(enabled bool) error {
+	return services.SetDiagnosticLoggingEnabled(enabled)
+}
+
+// GetDetailedLogCount returns how many records are stored in the detailed log.
+func (a *App) GetDetailedLogCount() (int64, error) {
+	return services.DiagnosticLogCount()
+}
+
+// ClearDetailedLog deletes every record from the detailed log.
+func (a *App) ClearDetailedLog() error {
+	return services.ClearDiagnosticLog()
+}
+
+// ExportDetailedLog opens a native save dialog and writes the full detailed log
+// as newline-delimited JSON (one complete record per line).
+// Returns "" on success or user-cancel, "empty" when there is nothing to
+// export, or an error message string.
+func (a *App) ExportDetailedLog() string {
+	dump, n, err := services.DiagnosticLogDump()
+	if err != nil {
+		return fmt.Sprintf("Failed to read detailed log: %v", err)
+	}
+	if n == 0 {
+		return "empty"
+	}
+
+	now := time.Now().Format("2006-01-02-150405")
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: "yourql-detailed-log-" + now + ".jsonl",
+		Title:           "Export Detailed Diagnostic Log",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "JSON Lines (*.jsonl)", Pattern: "*.jsonl"},
+			{DisplayName: "Text Files (*.txt)", Pattern: "*.txt"},
+		},
+	})
+	if err != nil {
+		return fmt.Sprintf("Failed to open save dialog: %v", err)
+	}
+	if path == "" {
+		return ""
+	}
+	if err := writeFile(path, dump); err != nil {
+		return fmt.Sprintf("Failed to write detailed log: %v", err)
+	}
+	return ""
 }
 
 // ==================== Full Database Export ====================

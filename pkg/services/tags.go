@@ -167,8 +167,12 @@ func ListConversationsWithTags() ([]*models.Conversation, error) {
 	return conversations, nil
 }
 
-// cleanupOrphanTags removes tags that are no longer used by any conversation.
+// cleanupOrphanTags removes tags that are no longer used by any conversation or
+// viz page. The two domains share one tag vocabulary.
 func cleanupOrphanTags() {
 	_, _ = models.DB.Exec(
-		"DELETE FROM tags WHERE id NOT IN (SELECT DISTINCT tag_id FROM conversation_tags)")
+		`DELETE FROM tags WHERE id NOT IN (
+			SELECT tag_id FROM conversation_tags
+			UNION SELECT tag_id FROM viz_page_tags
+		)`)
 }
