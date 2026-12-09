@@ -15,6 +15,8 @@ see §14).
 > token table. Nothing here changes publishing, bundles, or the wire contract of
 > `/api/v1/*`.
 
+**Implementation status (Online, 2026-12-09):** the provider for §4–§6 is built and tested (schema, `services/oauth`, `handlers/oauth`, routes, consent/error views, `yourql-desktop` seeder, public-endpoint CSRF exemption). The Local interactive client remains deliberately deferred: v1 ships token-paste, and the provider is ready for it. This amendment changes no ruling.
+
 ---
 
 ## 1. TL;DR
