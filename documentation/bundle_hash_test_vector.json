@@ -1,0 +1,24 @@
+{
+  "schema": "yourql.vizpage.bundle_hash_vector/1",
+  "recipe": "sha256(\"yourql-vizpage-v1\\u0000\" || yaml || \"\\u0000\" || sql || \"\\u0000\" || html), hex, prefixed \"sha256:\"",
+  "order": ["yaml", "sql", "html"],
+  "separator": "0x00",
+  "expected_bundle_hash": "sha256:20ecdceb6c57db2f9a5dcad09f2dacc3609e55ea8e7d9b803576c2253941b818",
+  "artifacts": {
+    "yaml": {
+      "encoding": "base64",
+      "bytes": 164,
+      "content": "dmVyc2lvbjogMQpuYW1lOiBWZWN0b3IKcXVlcmllczoKICAtIG5hbWU6IG1haW4KICAgIG1heF9yb3dzOiAxMApyZW5kZXI6CiAgaGVpZ2h0OiAzMDAKICB0aGVtZTogbGlnaHQKICBlbnRyeTogcGFnZQpwdWJsaXNoOgogIHZpc2liaWxpdHk6IHByaXZhdGUKICBtb2RlOiBzbmFwc2hvdAo="
+    },
+    "sql": {
+      "encoding": "base64",
+      "bytes": 35,
+      "content": "LS0geW91cnFsOnF1ZXJ5IG1haW4KU0VMRUNUIDEgQVMgbgo="
+    },
+    "html": {
+      "encoding": "base64",
+      "bytes": 21,
+      "content": "PGRpdiBpZD0iYXBwIj48L2Rpdj4K"
+    }
+  }
+}
