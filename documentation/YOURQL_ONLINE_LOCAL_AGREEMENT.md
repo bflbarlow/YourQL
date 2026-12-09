@@ -29,6 +29,7 @@ meant to be **mirrored byte-for-byte** into each repo at
 | **R8** | Does snapshot upload the report's data? | **Yes.** A snapshot publishes real result rows. Publishing requires plain-language consent in the desktop UI, and a defined retention/erasure policy on Online. An audience (`self`/`users`/`organization`/`public`) is access control, **not** a data-residency guarantee. | Raised by Local; Online owned and adopted (§5). |
 | **R9** | Token lifetime? | Tokens carry a **default expiry (90 days)**; "no expiry" is an explicit opt-in. Scopes stay minimal. OS-keychain storage on the desktop is **prioritized, not deferred**. The `tokenStore` seam stays for a future interactive flow. | Local-proposed; Online adopted. |
 | **R10** | Can you republish *fresh data* under the same artifacts? | **Yes — idempotency is by *version*, not bytes.** Same `bundle_hash` + a changed data fingerprint ⇒ replace `data_json` + `document_html` in place, keep the version, advance `data_updated_at` (§2.5). | Raised by Local (data-freshness trap); Online adopted, with a content-fingerprint refinement. |
+| **R11** | Slugs collide across orgs — how are pages addressed? | **Serving URLs are tenant-qualified: `/p/{org}/{slug}` and `/pages/{org}/{slug}`** (plus `/frame`, `/sharing`). `slug` stays unique per org; each user gets one hidden, non-promotable **personal org**; membership moves to `memberships`. `GET /api/v1/me` gains `organizations`. Endpoints, scopes, hash, and bundle members are **unchanged**. | Online-proposed (live cross-org 404); Local review. **Amended 2026-12-08** (§5). |
 
 ---
 
@@ -48,7 +49,7 @@ All endpoints are under `/api/v1` (`bootstrap/app.go: APIPrefix: "/api/v1"`).
 | `POST` | `/api/v1/vizpages/{id}/refresh` | `vizpages:publish` | Live refresh (gated; §2.6) |
 | `GET` | `/api/v1/vizpages/{id}/result` | `vizpages:read` | Last stored payload |
 | `DELETE` | `/api/v1/vizpages/{id}/data` | `vizpages:publish` | **Purge** payload + document (§5) |
-| `GET` | `/api/v1/me` | `account:read` | `{id, email, name, organization:{id,name,slug}, …}` |
+| `GET` | `/api/v1/me` | `account:read` | `{id, email, name, organization:{id,name,slug}, organizations:[{id,name,slug,role,is_personal}], personal_organization_id, role, scopes}` — `organization` is the token's active org (§2.9) |
 
 `PATCH` exists because `publish.visibility` lives **inside the hashed YAML** —
 toggling `organization → public` in the bundle would mint a new `bundle_hash` and a
@@ -197,6 +198,40 @@ Secret scan: **high-confidence patterns only** (PEM headers, `yql_`/`AKIA`/`sk-`
 fragments. On hit → `422 secret_detected` with matched pattern + location, plus a
 documented override path.
 
+### 2.9 Tenant-qualified serving URLs (R11)
+
+`viz_pages.slug` is unique only **per organization**
+(`UNIQUE(organization_id, slug)`), but v1 serving URLs were flat
+(`/pages/{slug}`, `/p/{slug}`). A slug present in two orgs then resolved to
+whichever row the database returned first — non-deterministic, and the cause of
+a live cross-org `404`.
+
+- **Paths.** Public origin `GET /p/{org}/{slug}`; app origin
+  `GET /pages/{org}/{slug}` (plus `/pages/{org}/{slug}/frame`, `/sharing`,
+  `/sharing/grants`). `{org}` is `organizations.slug`, which is globally unique
+  and immutable once set.
+- **`remote_url` is org-qualified** and authoritative: clients persist and use
+  it verbatim (the publish response, `GET /{id}`, and `PATCH`).
+- **Legacy flat URLs** (`/p/{slug}`, `/pages/{slug}`) `301` to the qualified URL
+  when the slug resolves to exactly one published page; `404` when ambiguous or
+  unknown (an ambiguous legacy URL is expected to 404).
+- **Uniqueness stays per-org.** There is no global slug constraint; the resolver
+  is tenant-scoped by construction, so no cross-org probe can surface another
+  tenant's page.
+- **Personal organizations.** Every user has exactly **one** personal org
+  (`organizations.is_personal`), owned by that user, **hidden** from listings,
+  **never promotable**, never invitable, and cascade-deleted with the account.
+  It is *per user*, never a single shared org — a shared one would leak, because
+  the default `organization` visibility would let every personal user see every
+  other's pages. Membership moves to a `memberships(user_id, organization_id,
+  role)` table; `users.organization_id`/`users.role` are retired.
+- **Token binding.** An access token binds to **one** org at a time (the org
+  active when minted/consented); a multi-org user mints a token per org. The org
+  is still derived server-side from the token, never from client input.
+- **No wire expansion.** No new endpoints, scopes, hash recipe, or bundle
+  members; wire IDs remain opaque strings. Full model:
+  `documentation/TENANT_MODEL.md`.
+
 ---
 
 ## 3. Data governance (R8)
@@ -271,6 +306,13 @@ implemented and covered by tests; Phase 5 is implemented to the v1 gate
   `/api/v1/me`, the scopes, and the guard are **unchanged**. The desktop's
   reserved `refresh_token`/`expiry` seams (`yourql_web_refresh_token`,
   `yourql_web_token_expiry`) become live; R9's keychain priority is unchanged.
+- **Amendment (2026-12-08) — tenant-qualified URLs (R11).** Serving paths
+  become `/p/{org}/{slug}` and `/pages/{org}/{slug}`. Personal orgs
+  (`organizations.is_personal`) and a `memberships(user_id, organization_id,
+  role)` table replace `users.organization_id`/`users.role`. `GET /api/v1/me`
+  gains `organizations` + `personal_organization_id`. This closes a live
+  cross-org slug-collision `404`. Full model:
+  `documentation/TENANT_MODEL.md`.
 
 ---
 
@@ -282,6 +324,7 @@ implemented and covered by tests; Phase 5 is implemented to the v1 gate
 - `documentation/REPORT_ACCESS_MODEL.md` — the four audiences and the `viz_page_grants` allowlist.
 - `documentation/YOURQL_ONLINE_LOCAL_LOGIN.md` — the interactive sign-in contract (Auth Code + PKCE; the amendment to R2).
 - `documentation/YOURQL_LOCAL_INTERACTIVE_SIGNIN_REVIEW.md` — Online's review of the Local sign-in suggestion.
+- `documentation/TENANT_MODEL.md` — tenant model, personal orgs, tenant-qualified URLs (Online).
 - `documentation/YOURQL_REQUIREMENTS.md` — §4.4 API tokens; namespace.
 - `documentation/BUNDLE_HASH_TEST_VECTOR.md` + `bundle_hash_test_vector.json` (mirror).
 
@@ -319,4 +362,5 @@ The wire (endpoints, hash recipe, bundle members, error codes, schema string) is
 | R9 (default token expiry) | ✅ | ✅ |
 | Bundle hash recipe + shared vector | ✅ | ✅ |
 | R10 (snapshot republication refreshes data in place) | ✅ | ✅ |
+| R11 (tenant-qualified URLs; personal orgs) | ✅ interim resolver landed; full phase planned | ✅ |
 | `document.html` carried verbatim / un-hashed | ✅ | ✅ (emit + carry; O1 closed) |
