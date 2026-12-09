@@ -88,10 +88,9 @@ func PublishVizPage(ctx context.Context, id int64, opts PublishOptions) (*Publis
 		return nil, err
 	}
 
+	// remote_url is authoritative and org-qualified (agreement R11); do NOT
+	// fabricate a flat /p/{id} URL. PublishBundle already errors on an empty one.
 	remoteURL := res.RemoteURL
-	if remoteURL == "" && res.RemoteID != "" {
-		remoteURL = strings.TrimRight(GetOnlineBaseURL(), "/") + "/p/" + res.RemoteID
-	}
 	// The server echoes the recomputed hash (R7); fall back to ours if omitted.
 	bundleHash := res.BundleHash
 	if bundleHash == "" {

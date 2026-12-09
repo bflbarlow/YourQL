@@ -409,6 +409,13 @@ func (c *OnlineClient) PublishBundle(ctx context.Context, bundleHash, filename s
 	if remoteURL == "" {
 		remoteURL = raw.URL
 	}
+	// remote_url is authoritative and org-qualified (agreement R11); the flat
+	// /p/{id} URL the desktop used to fabricate was wrong, so never synthesize
+	// one. The wire contract (SEND_VIZ_PAGES_ONLINE.md §9) guarantees a URL;
+	// its absence is a contract violation and a hard error.
+	if remoteURL == "" {
+		return nil, fmt.Errorf("publish response missing remote_url (contract: SEND_VIZ_PAGES_ONLINE.md §9)")
+	}
 	return &PublishBundleResult{
 		RemoteID:   remoteID,
 		RemoteURL:  remoteURL,
