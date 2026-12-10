@@ -76,8 +76,14 @@
       account = (await SignInOnline()) || { connected: false }
       status = 'verified'
     } catch (e) {
-      errorMsg = String(e)
-      status = 'error'
+      // A user-initiated cancel is not a failure — return to the idle state.
+      if (String(e).includes('cancelled')) {
+        status = ''
+        errorMsg = ''
+      } else {
+        errorMsg = String(e)
+        status = 'error'
+      }
     } finally {
       signingIn = false
     }

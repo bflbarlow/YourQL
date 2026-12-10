@@ -59,8 +59,12 @@ func StartLoopback(ctx context.Context) (*LoopbackServer, error) {
 // RedirectURI is the exact loopback redirect to register with the provider.
 func (ls *LoopbackServer) RedirectURI() string { return ls.redirectURI }
 
-// Wait blocks until the callback arrives or the timeout elapses.
-func (ls *LoopbackServer) Wait(timeout time.Duration) (LoopbackCallback, error) {
+// Wait blocks until the callback arrives, the timeout elapses, or ctx is done.
+// Cancelling ctx (e.g. an aborted sign-in via CancelOnlineSignIn) unblocks Wait
+// so the caller returns promptly instead of parking until the timeout — which
+// previously left the sign-in guard set and made retries report "a sign-in is
+// already in progress".
+func (ls *LoopbackServer) Wait(ctx context.Context, timeout time.Duration) (LoopbackCallback, error) {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
@@ -68,6 +72,8 @@ func (ls *LoopbackServer) Wait(timeout time.Duration) (LoopbackCallback, error) 
 		return cb, nil
 	case <-timer.C:
 		return LoopbackCallback{}, fmt.Errorf("sign-in timed out")
+	case <-ctx.Done():
+		return LoopbackCallback{}, ctx.Err()
 	}
 }
 

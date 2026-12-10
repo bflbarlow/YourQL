@@ -68,7 +68,7 @@ func TestLoopbackCapturesCallback(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	cb, err := ls.Wait(2 * time.Second)
+	cb, err := ls.Wait(context.Background(), 2*time.Second)
 	if err != nil {
 		t.Fatalf("wait: %v", err)
 	}
@@ -357,5 +357,80 @@ func TestOAuthRevoke(t *testing.T) {
 	}
 	if gotToken != "yqr_abc" || gotHint != "refresh_token" {
 		t.Fatalf("token=%q hint=%q", gotToken, gotHint)
+	}
+}
+
+// TestLoopbackWaitUnblocksOnCancel is the regression guard for the bug where a
+// cancelled sign-in left StartOnlineSignIn parked in Wait until the 10-minute
+// timeout: the sign-in guard stayed set, so retries reported "a sign-in is
+// already in progress". Cancelling the context must unblock Wait promptly.
+func TestLoopbackWaitUnblocksOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ls, err := StartLoopback(ctx)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	defer ls.Close()
+
+	cancel()
+
+	start := time.Now()
+	if _, err := ls.Wait(ctx, 10*time.Second); err == nil {
+		t.Fatal("expected a cancellation error, got nil")
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Wait blocked %v after cancel; it must return promptly", elapsed)
+	}
+}
+
+// TestStartOnlineSignInCancelReleasesGuard asserts that cancelling a sign-in
+// releases the in-flight guard, so a subsequent attempt is not rejected with
+// "a sign-in is already in progress".
+func TestStartOnlineSignInCancelReleasesGuard(t *testing.T) {
+	setupVizPageTestDB(t)
+	useFakeTokenStore(t)
+	SetForcedOnlineBaseURL("http://127.0.0.1:1")
+	defer SetForcedOnlineBaseURL("")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		// openBrowser is a no-op: the loopback never receives a redirect.
+		_, err := StartOnlineSignIn(ctx, func(string) {})
+		done <- err
+	}()
+
+	// Wait until this attempt owns the guard, then cancel it.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		signInMu.Lock()
+		busy := signInCancel != nil
+		signInMu.Unlock()
+		if busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("sign-in never registered its guard")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "cancelled") {
+			t.Fatalf("err = %v, want a cancellation", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("StartOnlineSignIn did not return after cancel; Wait is not observing ctx")
+	}
+
+	// The guard must be released now. Drive a second call with an already-done
+	// ctx so it returns immediately (rather than blocking) and confirm it is not
+	// rejected as "already in progress".
+	cctx, ccancel := context.WithCancel(context.Background())
+	ccancel()
+	if _, err := StartOnlineSignIn(cctx, func(string) {}); err != nil && strings.Contains(err.Error(), "already in progress") {
+		t.Fatalf("guard not released after cancel: %v", err)
 	}
 }

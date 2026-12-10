@@ -120,7 +120,7 @@ func StartOnlineSignIn(ctx context.Context, openBrowser func(authURL string)) (*
 	authURL := buildAuthorizeURL(GetOnlineBaseURL(), ls.RedirectURI(), state, codeChallengeS256(verifier))
 	openBrowser(authURL)
 
-	cb, err := ls.Wait(signInTimeout)
+	cb, err := ls.Wait(ctx, signInTimeout)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("sign-in cancelled")
