@@ -15,6 +15,7 @@
   import VizPageDocument from './components/vizpages/VizPageDocument.svelte'
   import VizPageChat from './components/vizpages/VizPageChat.svelte'
   import VizPageSettingsDialog from './components/vizpages/VizPageSettingsDialog.svelte'
+  import Modal from './components/ui/Modal.svelte'
 
   let { pageId = null, onBack = null } = $props()
 
@@ -37,11 +38,25 @@
   let showPublish = $state(false)
   let onlineAccount = $state({ connected: false })
   let publishVisibility = $state('private')
+  let publishOrgId = $state('')
   let publishConsent = $state(false)
   let publishPhase = $state('')
   let publishError = $state('')
   let publishResult = $state(null)
   const publishBusy = $derived(['preparing', 'running', 'uploading'].includes(publishPhase))
+
+  // Organizations the user may publish into (R12, agreement §2.10). Newer
+  // servers return organizations[] with a `publisher` flag; when the flag is
+  // absent (pre-R12) nothing is filtered. Falls back to the single active org
+  // if no list is present.
+  function publisherOrgs(account) {
+    const list = Array.isArray(account?.organizations) && account.organizations.length
+      ? account.organizations
+      : (account?.organization ? [account.organization] : [])
+    const anyPublisherField = list.some((o) => typeof o?.publisher === 'boolean')
+    return anyPublisherField ? list.filter((o) => o.publisher) : list
+  }
+  const publishOrgs = $derived(publisherOrgs(onlineAccount))
 
   EventsOn('onlinePublishProgress', (p) => {
     if (p?.viz_page_id !== pageId) return
@@ -232,6 +247,9 @@
       return
     }
     publishVisibility = manifest?.publish?.visibility || 'private'
+    const orgs = publisherOrgs(onlineAccount)
+    const activeId = onlineAccount?.organization?.id != null ? String(onlineAccount.organization.id) : ''
+    publishOrgId = orgs.some((o) => String(o.id) === activeId) ? activeId : String(orgs[0]?.id ?? '')
     publishConsent = false
     publishError = ''
     publishResult = null
@@ -244,7 +262,7 @@
     publishResult = null
     publishPhase = 'preparing'
     try {
-      publishResult = await PublishVizPage(pageId, publishVisibility, publishConsent)
+      publishResult = await PublishVizPage(pageId, publishVisibility, publishConsent, publishOrgId)
       publishPhase = 'done'
     } catch (e) {
       publishError = String(e)
@@ -298,32 +316,50 @@
     </button>
   </header>
 
-  {#if showPublish}
-    <div class="publish-panel">
-      <label>
-        Visibility
-        <select bind:value={publishVisibility}>
+  <Modal
+    open={showPublish}
+    title={page?.name ? `Publish “${page.name}”` : 'Publish to YourQL Online'}
+    width="md"
+    onclose={() => (showPublish = false)}
+  >
+    <div class="publish-form">
+      {#if publishOrgs.length}
+        <section>
+          <label class="field-label" for="publish-org">Organization</label>
+          <select id="publish-org" bind:value={publishOrgId}>
+            {#each publishOrgs as o (o.id)}
+              <option value={String(o.id)}>{o.name}{o.is_personal ? ' (Personal)' : ''}</option>
+            {/each}
+          </select>
+        </section>
+      {/if}
+      <section>
+        <label class="field-label" for="publish-visibility">Visibility</label>
+        <select id="publish-visibility" bind:value={publishVisibility}>
           <option value="private">Private (only you)</option>
           <option value="unlisted">Unlisted (anyone with the link)</option>
           <option value="public">Public (discoverable)</option>
         </select>
-      </label>
+      </section>
       <p class="publish-consent">
         Publishing uploads this report's data ({page?.last_row_count ?? 0} rows) to YourQL Online.
         <label class="consent-check"><input type="checkbox" bind:checked={publishConsent} /> I understand</label>
       </p>
-      <div class="publish-actions">
-        <button class="btn" onclick={() => (showPublish = false)}>Cancel</button>
-        <button class="btn" class:active={true} onclick={doPublish} disabled={!publishConsent || publishBusy}>
-          {publishBusy ? publishPhase : 'Publish'}
-        </button>
-      </div>
+      {#if !publishOrgs.length}
+        <p class="publish-err">You don't have publish rights in any organization.</p>
+      {/if}
       {#if publishError}<p class="publish-err">{publishError}</p>{/if}
       {#if publishResult?.remote_url}
         <p class="publish-ok">Published: <a href={publishResult.remote_url} target="_blank" rel="noreferrer">{publishResult.remote_url}</a></p>
       {/if}
     </div>
-  {/if}
+    {#snippet footer()}
+      <button class="publish-action" onclick={() => (showPublish = false)}>Cancel</button>
+      <button class="publish-action primary" onclick={doPublish} disabled={!publishConsent || publishBusy || !publishOrgs.length}>
+        {publishBusy ? publishPhase : 'Publish'}
+      </button>
+    {/snippet}
+  </Modal>
 
   {#if parameters.length}
     <div class="param-bar">
@@ -472,17 +508,32 @@
   .viz-tab-chat { width: 420px; flex: 0 0 auto; border-left: 1px solid var(--border-primary); min-height: 0; }
   .pane { height: 100%; }
   .btn.active { background: var(--color-accent); color: #fff; border-color: transparent; }
-  .publish-panel {
-    border-bottom: 1px solid var(--border-primary); padding: 10px 12px;
-    background: var(--bg-secondary); display: flex; flex-direction: column; gap: 8px; font-size: 0.85rem;
+  .publish-form { display: flex; flex-direction: column; gap: var(--space-xl); }
+  .field-label {
+    display: block; font-size: var(--font-xs); font-weight: 600;
+    color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.5px;
+    margin-bottom: var(--space-xs);
   }
-  .publish-panel label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); }
-  .publish-panel select { padding: 4px 6px; border: 1px solid var(--border-primary); border-radius: 4px; background: var(--bg-primary); color: var(--text-primary); }
-  .publish-consent { margin: 0; color: var(--text-secondary); }
-  .consent-check { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
-  .publish-actions { display: flex; gap: 8px; }
-  .publish-err { color: #b00020; margin: 0; }
-  .publish-ok { color: #1b7f3b; margin: 0; }
+  .publish-form select {
+    width: 100%; padding: var(--space-md) var(--space-xl);
+    border: 1px solid var(--border-primary); border-radius: var(--radius-md);
+    font-size: var(--font-md); color: var(--text-primary); background: var(--bg-input);
+    box-sizing: border-box;
+  }
+  .publish-form select:focus { outline: none; border-color: var(--color-accent); }
+  .publish-consent { margin: 0; color: var(--text-secondary); font-size: var(--font-base); line-height: 1.5; }
+  .consent-check { display: inline-flex; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); }
+  .publish-err { color: var(--color-danger, #b00020); margin: 0; font-size: var(--font-base); }
+  .publish-ok { color: var(--color-success, #1b7f3b); margin: 0; font-size: var(--font-base); word-break: break-all; }
+  .publish-action {
+    padding: var(--space-lg) var(--space-4xl); border-radius: var(--radius-md);
+    font-size: var(--font-md); font-weight: 500; cursor: pointer;
+    border: 1px solid var(--border-primary); background: var(--bg-secondary); color: var(--text-secondary);
+  }
+  .publish-action:hover:not(:disabled) { background: var(--border-primary); }
+  .publish-action.primary { background: var(--color-accent); color: #fff; border-color: transparent; }
+  .publish-action.primary:hover:not(:disabled) { background: var(--color-accent-hover); }
+  .publish-action:disabled { opacity: 0.6; cursor: not-allowed; }
   :global(.spin) { animation: spin 1s linear infinite; }
   @keyframes spin { to { transform: rotate(360deg); } }
 </style>

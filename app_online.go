@@ -116,7 +116,10 @@ func (a *App) SetOnlineKeychainEnabled(enabled bool) error {
 // PublishVizPage uploads a snapshot bundle. If the page has no *current* run it
 // re-runs the queries first (so a stale page never ships stale rows), then
 // builds and uploads the bundle. Emits onlinePublishProgress throughout.
-func (a *App) PublishVizPage(id int64, visibility string, consent bool) (map[string]any, error) {
+//
+// organizationID (R12, agreement §2.10) targets a specific YourQL Online org;
+// empty ⇒ the server uses the token's active org.
+func (a *App) PublishVizPage(id int64, visibility string, consent bool, organizationID string) (map[string]any, error) {
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
 
@@ -150,9 +153,10 @@ func (a *App) PublishVizPage(id int64, visibility string, consent bool) (map[str
 
 	runtime.EventsEmit(a.ctx, "onlinePublishProgress", map[string]any{"viz_page_id": id, "phase": "uploading"})
 	pub, err := services.PublishVizPage(ctx, id, services.PublishOptions{
-		Visibility: visibility,
-		Mode:       "snapshot",
-		Consent:    consent,
+		Visibility:     visibility,
+		Mode:           "snapshot",
+		Consent:        consent,
+		OrganizationID: organizationID,
 	})
 	if err != nil {
 		runtime.EventsEmit(a.ctx, "onlinePublishProgress", map[string]any{"viz_page_id": id, "phase": "error", "message": err.Error()})
@@ -191,6 +195,9 @@ func (a *App) emitOnlineAccountChanged() {
 	if state.Organization != nil {
 		payload["organization"] = state.Organization
 	}
+	if len(state.Organizations) > 0 {
+		payload["organizations"] = state.Organizations
+	}
 	runtime.EventsEmit(a.ctx, "onlineAccountChanged", payload)
 }
 
@@ -206,6 +213,9 @@ func onlineStateMap(s *services.OnlineAccountState) map[string]any {
 	}
 	if s.Organization != nil {
 		m["organization"] = s.Organization
+	}
+	if len(s.Organizations) > 0 {
+		m["organizations"] = s.Organizations
 	}
 	return m
 }

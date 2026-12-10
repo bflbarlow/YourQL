@@ -21,6 +21,9 @@ type PublishOptions struct {
 	Visibility string // private | unlisted | public (default private)
 	Mode       string // snapshot (default) | live
 	Consent    bool   // user affirmed the data-upload consent (required for snapshot)
+	// OrganizationID targets a specific YourQL Online organization (R12,
+	// agreement §2.10). Empty ⇒ the server uses the token's active org.
+	OrganizationID string
 }
 
 // PublishResult is the outcome surfaced to the UI.
@@ -80,7 +83,7 @@ func PublishVizPage(ctx context.Context, id int64, opts PublishOptions) (*Publis
 	err = DoAuthedOnline(ctx, func(token string) error {
 		client := NewOnlineClient(GetOnlineBaseURL(), token)
 		var perr error
-		res, perr = client.PublishBundle(ctx, vp.BundleHash, slugify(vp.Name)+".zip", zipData)
+		res, perr = client.PublishBundle(ctx, vp.BundleHash, slugify(vp.Name)+".zip", opts.OrganizationID, zipData)
 		return perr
 	})
 	if err != nil {

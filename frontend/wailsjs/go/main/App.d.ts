@@ -161,7 +161,7 @@ export function PrintVizPage():Promise<void>;
 
 export function ProcessUserMessage(arg1:number,arg2:string):Promise<void>;
 
-export function PublishVizPage(arg1:number,arg2:string,arg3:boolean):Promise<Record<string, any>>;
+export function PublishVizPage(arg1:number,arg2:string,arg3:boolean,arg4:string):Promise<Record<string, any>>;
 
 export function RefreshVizPage(arg1:number,arg2:Record<string, string>,arg3:string):Promise<services.VizPageRefreshResult>;
 

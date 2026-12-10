@@ -300,21 +300,27 @@ func (f *flexString) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// OnlineOrganization is the org a token belongs to.
+// OnlineOrganization is an organization the account can act in. The active
+// organization (OnlineAccount.Organization) carries id/name/slug/publisher
+// (agreement §2.1); entries in OnlineAccount.Organizations add role/is_personal.
 type OnlineOrganization struct {
-	ID   flexString `json:"id"`
-	Name string     `json:"name"`
-	Slug string     `json:"slug"`
+	ID         flexString `json:"id"`
+	Name       string     `json:"name"`
+	Slug       string     `json:"slug"`
+	Role       string     `json:"role,omitempty"`
+	IsPersonal bool       `json:"is_personal,omitempty"`
+	Publisher  bool       `json:"publisher,omitempty"`
 }
 
 // OnlineAccount is the /api/v1/me payload.
 type OnlineAccount struct {
-	ID           flexString         `json:"id"`
-	Email        string             `json:"email"`
-	Name         string             `json:"name"`
-	Organization OnlineOrganization `json:"organization"`
-	Role         string             `json:"role"`
-	Scopes       []string           `json:"scopes"`
+	ID            flexString           `json:"id"`
+	Email         string               `json:"email"`
+	Name          string               `json:"name"`
+	Organization  OnlineOrganization   `json:"organization"`
+	Organizations []OnlineOrganization `json:"organizations"`
+	Role          string               `json:"role"`
+	Scopes        []string             `json:"scopes"`
 }
 
 // Me calls GET /api/v1/me to validate a token and read the account profile.
@@ -347,9 +353,12 @@ type PublishBundleResult struct {
 }
 
 // PublishBundle uploads the deterministic bundle zip as multipart field
-// "bundle" with Idempotency-Key: bundleHash. Both 201 Created and 200 OK are
-// success (the latter is an idempotent republish — agreement §2.5).
-func (c *OnlineClient) PublishBundle(ctx context.Context, bundleHash, filename string, zipData []byte) (*PublishBundleResult, error) {
+// "bundle" with Idempotency-Key: bundleHash. organizationID, when non-empty, is
+// sent as the opaque "organization_id" field to target a specific org (R12,
+// agreement §2.10); an empty value lets the server use the token's active org.
+// Both 201 Created and 200 OK are success (the latter is an idempotent
+// republish — agreement §2.5).
+func (c *OnlineClient) PublishBundle(ctx context.Context, bundleHash, filename, organizationID string, zipData []byte) (*PublishBundleResult, error) {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	fw, err := mw.CreateFormFile("bundle", filename)
@@ -358,6 +367,13 @@ func (c *OnlineClient) PublishBundle(ctx context.Context, bundleHash, filename s
 	}
 	if _, err := fw.Write(zipData); err != nil {
 		return nil, err
+	}
+	// R12 (agreement §2.10): the optional target organization. Omitted when
+	// empty so pre-R12 servers and the active-org fallback behave unchanged.
+	if org := strings.TrimSpace(organizationID); org != "" {
+		if err := mw.WriteField("organization_id", org); err != nil {
+			return nil, err
+		}
 	}
 	if err := mw.Close(); err != nil {
 		return nil, err

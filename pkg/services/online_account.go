@@ -34,14 +34,15 @@ var onlineSecretKeys = []string{SettingOnlineToken, SettingOnlineRefreshToken}
 // OnlineAccountState is the non-secret account view handed to the UI. It never
 // contains the token.
 type OnlineAccountState struct {
-	Connected    bool                `json:"connected"`
-	Email        string              `json:"email,omitempty"`
-	Name         string              `json:"name,omitempty"`
-	Organization *OnlineOrganization `json:"organization,omitempty"`
-	Role         string              `json:"role,omitempty"`
-	Scopes       []string            `json:"scopes,omitempty"`
-	VerifiedAt   string              `json:"verified_at,omitempty"`
-	BaseURL      string              `json:"base_url,omitempty"`
+	Connected     bool                 `json:"connected"`
+	Email         string               `json:"email,omitempty"`
+	Name          string               `json:"name,omitempty"`
+	Organization  *OnlineOrganization  `json:"organization,omitempty"`
+	Organizations []OnlineOrganization `json:"organizations,omitempty"`
+	Role          string               `json:"role,omitempty"`
+	Scopes        []string             `json:"scopes,omitempty"`
+	VerifiedAt    string               `json:"verified_at,omitempty"`
+	BaseURL       string               `json:"base_url,omitempty"`
 }
 
 // forcedOnlineBaseURL, when non-empty, is an explicit process-wide override set
@@ -171,12 +172,13 @@ func storeOnlineAccount(state *OnlineAccountState) error {
 func accountToState(acct *OnlineAccount) *OnlineAccountState {
 	org := acct.Organization
 	return &OnlineAccountState{
-		Connected:    true,
-		Email:        acct.Email,
-		Name:         acct.Name,
-		Organization: &org,
-		Role:         acct.Role,
-		Scopes:       acct.Scopes,
-		VerifiedAt:   time.Now().UTC().Format(time.RFC3339),
+		Connected:     true,
+		Email:         acct.Email,
+		Name:          acct.Name,
+		Organization:  &org,
+		Organizations: acct.Organizations,
+		Role:          acct.Role,
+		Scopes:        acct.Scopes,
+		VerifiedAt:    time.Now().UTC().Format(time.RFC3339),
 	}
 }

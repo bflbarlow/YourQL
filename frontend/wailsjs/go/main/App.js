@@ -314,8 +314,8 @@ export function ProcessUserMessage(arg1, arg2) {
   return window['go']['main']['App']['ProcessUserMessage'](arg1, arg2);
 }
 
-export function PublishVizPage(arg1, arg2, arg3) {
-  return window['go']['main']['App']['PublishVizPage'](arg1, arg2, arg3);
+export function PublishVizPage(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['PublishVizPage'](arg1, arg2, arg3, arg4);
 }
 
 export function RefreshVizPage(arg1, arg2, arg3) {

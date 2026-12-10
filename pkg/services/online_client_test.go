@@ -109,7 +109,7 @@ func TestOnlineClientPublishBundle(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "revenue.zip", []byte("ZIPDATA"))
+	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "revenue.zip", "", []byte("ZIPDATA"))
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
@@ -124,6 +124,61 @@ func TestOnlineClientPublishBundle(t *testing.T) {
 	}
 }
 
+func TestOnlineClientPublishBundleSendsOrganization(t *testing.T) {
+	var gotOrg string
+	var orgPresent bool
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(64 << 20); err != nil {
+			t.Errorf("parse multipart: %v", err)
+		}
+		_, orgPresent = r.MultipartForm.Value["organization_id"]
+		gotOrg = r.FormValue("organization_id")
+		w.WriteHeader(http.StatusCreated)
+		io.WriteString(w, `{"remote_id":"vp_1","remote_url":"https://viz.example/p/globex/abc"}`)
+	}))
+	defer srv.Close()
+
+	// A named org is sent verbatim as the opaque organization_id field (R12).
+	if _, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", "org_7", []byte("x")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if !orgPresent || gotOrg != "org_7" {
+		t.Fatalf("organization_id present=%v value=%q, want org_7", orgPresent, gotOrg)
+	}
+
+	// An empty org omits the field entirely, preserving the active-org fallback.
+	gotOrg, orgPresent = "", false
+	if _, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", "", []byte("x")); err != nil {
+		t.Fatalf("publish (no org): %v", err)
+	}
+	if orgPresent || gotOrg != "" {
+		t.Fatalf("organization_id present=%v value=%q, want omitted", orgPresent, gotOrg)
+	}
+}
+
+func TestOnlineClientMeOrganizations(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"id":"u1","email":"a@b.c","name":"A","organization":{"id":"o1","name":"Acme","slug":"acme","publisher":true},"organizations":[{"id":"o1","name":"Acme","slug":"acme","role":"admin","is_personal":false,"publisher":true},{"id":"o2","name":"Personal","slug":"personal-x","role":"admin","is_personal":true,"publisher":true}],"role":"admin","scopes":["vizpages:publish"]}`)
+	}))
+	defer srv.Close()
+
+	acct, err := NewOnlineClient(srv.URL, "yql_test").Me(context.Background())
+	if err != nil {
+		t.Fatalf("me: %v", err)
+	}
+	if len(acct.Organizations) != 2 {
+		t.Fatalf("organizations = %d, want 2", len(acct.Organizations))
+	}
+	if !acct.Organization.Publisher {
+		t.Fatalf("active org publisher = false, want true")
+	}
+	if org := acct.Organizations[1]; org.ID != "o2" || !org.IsPersonal || !org.Publisher || org.Role != "admin" {
+		t.Fatalf("org[1] = %+v", org)
+	}
+}
+
 func TestOnlineClientPublishBundleNoOp200(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -131,7 +186,7 @@ func TestOnlineClientPublishBundleNoOp200(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", []byte("x"))
+	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", "", []byte("x"))
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
@@ -149,7 +204,7 @@ func TestOnlineClientPublishBundleLegacyShape(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", []byte("x"))
+	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", "", []byte("x"))
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
@@ -167,7 +222,7 @@ func TestOnlineClientPublishBundleNoID(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", []byte("x"))
+	res, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", "", []byte("x"))
 	if err != nil {
 		t.Fatalf("publish: %v", err)
 	}
@@ -211,7 +266,7 @@ func TestOnlineClientDoesNotRetry4xx(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", []byte("x"))
+	_, err := NewOnlineClient(srv.URL, "yql_test").PublishBundle(context.Background(), "sha256:abc", "r.zip", "", []byte("x"))
 	if !IsOnlineCode(err, OnlineErrBundleMismatch) {
 		t.Fatalf("err = %v, want bundle_mismatch", err)
 	}
