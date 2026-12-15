@@ -12,7 +12,7 @@ import (
 // fakeTokenStore is an in-memory TokenStore for tests (no keychain/DB).
 type fakeTokenStore struct{ m map[string]string }
 
-func newFakeTokenStore() *fakeTokenStore { return &fakeTokenStore{m: map[string]string{}} }
+func newFakeTokenStore() *fakeTokenStore               { return &fakeTokenStore{m: map[string]string{}} }
 func (f *fakeTokenStore) Get(k string) (string, error) { return f.m[k], nil }
 func (f *fakeTokenStore) Set(k, v string) error        { f.m[k] = v; return nil }
 func (f *fakeTokenStore) Delete(k string) error        { delete(f.m, k); return nil }

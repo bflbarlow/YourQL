@@ -9,7 +9,12 @@ import (
 // RepairOptions carries the context repair needs: the bound data source id and
 // the allowed libraries (registry id -> pinned version).
 type RepairOptions struct {
-	DataSourceID     int64
+	DataSourceID int64
+	// ConnectionName is the host-resolved logical connection name (the selected
+	// data source's name). It is injected when the manifest does not name one.
+	ConnectionName string
+	// Dialect is the host-resolved SQL dialect token for that data source.
+	Dialect          string
 	AllowedLibraries map[string]string
 }
 
@@ -81,6 +86,18 @@ func Repair(b *Bundle, opts RepairOptions) []string {
 	if opts.DataSourceID > 0 && m.DataSourceID == 0 {
 		m.DataSourceID = opts.DataSourceID
 		notes = append(notes, fmt.Sprintf("bound data_source_id %d", opts.DataSourceID))
+	}
+	// Bind the manifest's DEFAULT connection + dialect to the selected data
+	// source, so the exported bundle names its default connection instead of an
+	// integer id. Per-query `connection` overrides are left untouched: a page may
+	// route individual queries to other databases (§8.9). The default is
+	// overwritten because the host owns which data source is bound to the page.
+	if opts.ConnectionName != "" && m.Connection != opts.ConnectionName {
+		m.Connection = opts.ConnectionName
+		notes = append(notes, fmt.Sprintf("bound connection %q", opts.ConnectionName))
+	}
+	if opts.Dialect != "" && m.Dialect != opts.Dialect {
+		m.Dialect = opts.Dialect
 	}
 
 	// Ensure every SQL query marker is declared in the manifest. The SQL is the

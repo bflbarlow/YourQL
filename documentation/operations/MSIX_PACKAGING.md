@@ -1,7 +1,7 @@
 # YourQL — MSIX Packaging Guide
 
-> **Version:** 0.4.7  
-> **Last updated:** 2026-08-26
+> **Version:** 0.4.8  
+> **Last updated:** 2026-12-13
 
 This document records exactly how the Windows **MSIX** package for YourQL is
 produced, so it can be repeated for future releases without rediscovering the

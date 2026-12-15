@@ -23,6 +23,9 @@ type LocalClient struct {
 	model      string
 	maxTokens  int
 	httpClient *http.Client
+	// streamClient has no total timeout (see newStreamHTTPClient); used for
+	// streaming responses, bounded by an idleWatchdog instead.
+	streamClient *http.Client
 }
 
 // NewLocalClient creates a new local model client. Expects a base_url pointing
@@ -38,10 +41,11 @@ func NewLocalClient(provider *models.LLMProvider) (LLMClient, error) {
 	}
 
 	return &LocalClient{
-		baseURL:    removeTrailingSlash(*provider.BaseURL),
-		model:      model,
-		maxTokens:  effectiveMaxTokens(provider),
-		httpClient: &http.Client{Timeout: 180 * time.Second, Transport: newDiagTransport(nil)},
+		baseURL:      removeTrailingSlash(*provider.BaseURL),
+		model:        model,
+		maxTokens:    effectiveMaxTokens(provider),
+		httpClient:   &http.Client{Timeout: 180 * time.Second, Transport: newDiagTransport(nil)},
+		streamClient: newStreamHTTPClient(),
 	}, nil
 }
 
@@ -209,7 +213,7 @@ func (c *LocalClient) ChatCompletionWithToolsStreaming(ctx context.Context, mess
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.streamClient.Do(req)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("failed to send request: %w", err)
 	}
@@ -221,6 +225,10 @@ func (c *LocalClient) ChatCompletionWithToolsStreaming(ctx context.Context, mess
 		return nil, "", "", fmt.Errorf("local API returned status %d: %s", resp.StatusCode, string(body))
 	}
 
+	// Abort only if the stream goes silent (not on a total-timeout basis).
+	wd := newIdleWatchdog(resp.Body, sseIdleTimeout())
+	defer wd.Stop()
+
 	// Read the first line to detect SSE (starts with "data: ") vs plain JSON.
 	// Use a bufio.Scanner on resp.Body so chunks arrive incrementally
 	// instead of blocking until the entire stream completes.
@@ -228,8 +236,12 @@ func (c *LocalClient) ChatCompletionWithToolsStreaming(ctx context.Context, mess
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 	if !scanner.Scan() {
+		if serr := scanner.Err(); serr != nil {
+			return nil, "", "", scanResult(wd, serr)
+		}
 		return nil, "", "", fmt.Errorf("empty response from local endpoint")
 	}
+	wd.Touch()
 	firstLine := scanner.Text()
 
 	if strings.HasPrefix(firstLine, "data: ") {
@@ -266,7 +278,11 @@ func (c *LocalClient) ChatCompletionWithToolsStreaming(ctx context.Context, mess
 
 		processLine(firstLine)
 		for scanner.Scan() {
+			wd.Touch()
 			processLine(scanner.Text())
+		}
+		if serr := scanner.Err(); serr != nil {
+			return nil, "", "", scanResult(wd, serr)
 		}
 
 		_ = sawDone // stream may end without explicit [DONE]
@@ -287,8 +303,12 @@ func (c *LocalClient) ChatCompletionWithToolsStreaming(ctx context.Context, mess
 	full.WriteString(firstLine)
 	full.WriteString("\n")
 	for scanner.Scan() {
+		wd.Touch()
 		full.WriteString(scanner.Text())
 		full.WriteString("\n")
+	}
+	if serr := scanner.Err(); serr != nil {
+		return nil, "", "", scanResult(wd, serr)
 	}
 	reply := strings.TrimSpace(full.String())
 

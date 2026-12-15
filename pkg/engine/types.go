@@ -382,15 +382,16 @@ type NewMessage struct {
 
 // LLMProviderMeta is a lightweight view of an LLM provider config.
 type LLMProviderMeta struct {
-	ID             uint
-	Name           string
-	Provider       string
-	APIKey         string
-	Model          string
-	BaseURL        string
-	ContextWindow  *int
-	MaxTokens      *int
-	ModelMaxTokens *int
+	ID              uint
+	Name            string
+	Provider        string
+	APIKey          string
+	Model           string
+	BaseURL         string
+	ContextWindow   *int
+	MaxTokens       *int
+	ModelMaxTokens  *int
+	ReasoningEffort string
 }
 
 // DataSourceMeta is a lightweight view of a data source config.

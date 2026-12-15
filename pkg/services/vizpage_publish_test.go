@@ -64,13 +64,22 @@ func TestPublishVizPageSnapshot(t *testing.T) {
 		t.Fatalf("Idempotency-Key = %q, bundle_hash = %q", gotIdem, pub.BundleHash)
 	}
 
-	// A snapshot bundle must carry the baked document + data.
+	// A snapshot bundle must carry the DATA-FREE shell + data.json (receive spec
+	// R3/§7.1 + RBS §6.2). The shell is a pure function of the bundle so a
+	// refresh rewrites data.json only; the payload must not be baked in.
 	members := bundleMembers(t, zipBytes)
-	if _, ok := findMember(members, "/document.html"); !ok {
+	doc, ok := findMember(members, "/document.html")
+	if !ok {
 		t.Fatal("snapshot bundle is missing document.html")
 	}
 	if _, ok := findMember(members, "/data.json"); !ok {
 		t.Fatal("snapshot bundle is missing data.json")
+	}
+	if strings.Contains(doc, "__yourqlApply({") {
+		t.Fatal("published document.html must be data-free (baked payload found)")
+	}
+	if !strings.Contains(doc, `getElementById("report-payload")`) {
+		t.Fatal("published shell must include the #report-payload read path")
 	}
 
 	rec, err := GetLatestVizPagePublication(id)

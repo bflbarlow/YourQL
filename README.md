@@ -16,6 +16,7 @@ Everything runs locally on your machine. Your database credentials, conversation
 - **Streaming responses** — See the LLM's answer stream in real-time, with token usage stats displayed per response.
 - **Explore data safely** — Before writing a final query, YourQL can run read-only exploration queries to understand your schema, all within configurable safety constraints (strict/moderate/relaxed modes).
 - **Visualize results** — Bar charts, line graphs, pie charts, scatter plots, and more, generated automatically when you ask for a visualization or when the data calls for one.
+- **Build dashboards** — Turn a conversation into a live, shareable dashboard (charts, tables, and commentary backed by real queries). Export it as HTML, PNG, CSV, Markdown, or a portable bundle. A dashboard can draw from more than one data source.
 - **Summaries you can read** — Long tables of numbers are automatically summarized into plain-English answers so you don't have to decipher raw results. The summary is generated via a second LLM call, with the model's reasoning streamed live so you see activity instead of a spinning cursor.
 - **Keep everything organized** — Tag discussions with labels, search across titles, tags, data sources, and models. Pin conversations to keep important threads at the top. Archive, duplicate, rename, or clear discussions. Limit how much history is sent to the LLM. Set a custom system prompt or business rules per database.
 - **Define reusable Skills** — Write Markdown snippets with domain knowledge, business rules, or preferred query patterns and activate them per-conversation.
@@ -59,13 +60,13 @@ Everything runs locally on your machine. Your database credentials, conversation
 </p>
 
 <p align="center">
-  <img src="screenshots/settings-llm-providers.png" alt="LLM Provider Settings" width="45%" />
-  <img src="screenshots/settings-db-connections.png" alt="Database Connection Settings" width="45%" />
+  <img src="screenshots/dashboards-view.png" alt="Dashboards View" width="45%" />
+  <img src="screenshots/dashboard-revenue-overview.png" alt="Dashboard — Revenue Overview" width="45%" />
 </p>
 
 <p align="center">
-  <img src="screenshots/discussion-settings-popover.png" alt="Discussion Settings" width="45%" />
-  <img src="screenshots/discussion-settings-popover-2.png" alt="Discussion Settings Expanded" width="45%" />
+  <img src="screenshots/dashboard-sales-rep-performance.png" alt="Dashboard — Sales Rep Performance" width="45%" />
+  <img src="screenshots/settings-llm-providers.png" alt="Model Configurations" width="45%" />
 </p>
 
 ---

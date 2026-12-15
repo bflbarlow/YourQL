@@ -19,11 +19,18 @@ import (
 
 // OpenAIClient implements LLMClient for OpenAI's API.
 type OpenAIClient struct {
-	maxTokens  int
-	baseURL    string
-	apiKey     string
-	model      string
-	httpClient *http.Client
+	maxTokens       int
+	baseURL         string
+	apiKey          string
+	model           string
+	reasoningEffort string // "", "none", "minimal", "low", "medium", "high"
+	isOpenRouter    bool
+	httpClient      *http.Client
+	// streamClient is used for SSE streaming responses: it has no total
+	// timeout (a healthy stream may run longer than any fixed deadline) and
+	// relies on an idleWatchdog instead. httpClient keeps its total timeout
+	// for the blocking calls.
+	streamClient *http.Client
 }
 
 func NewOpenAIClient(provider *models.LLMProvider) (LLMClient, error) {
@@ -46,7 +53,59 @@ func NewOpenAIClient(provider *models.LLMProvider) (LLMClient, error) {
 		return nil, fmt.Errorf("OpenAI API key is required for https://api.openai.com/v1")
 	}
 
-	return &OpenAIClient{baseURL: baseURL, apiKey: apiKey, model: model, maxTokens: effectiveMaxTokens(provider), httpClient: &http.Client{Timeout: 300 * time.Second, Transport: newDiagTransport(nil)}}, nil
+	reasoningEffort := ""
+	if provider.ReasoningEffort != nil {
+		reasoningEffort = strings.TrimSpace(strings.ToLower(*provider.ReasoningEffort))
+	}
+	isOpenRouter := strings.Contains(strings.ToLower(baseURL), "openrouter")
+
+	return &OpenAIClient{
+		baseURL:         baseURL,
+		apiKey:          apiKey,
+		model:           model,
+		maxTokens:       effectiveMaxTokens(provider),
+		reasoningEffort: reasoningEffort,
+		isOpenRouter:    isOpenRouter,
+		httpClient:      &http.Client{Timeout: 300 * time.Second, Transport: newDiagTransport(nil)},
+		streamClient:    newStreamHTTPClient(),
+	}, nil
+}
+
+// openAIReasoning is OpenRouter's reasoning-control object. Providers that do
+// not understand it fall back to the top-level reasoning_effort field instead
+// (see applyReasoning).
+type openAIReasoning struct {
+	Effort  string `json:"effort,omitempty"`
+	Enabled *bool  `json:"enabled,omitempty"`
+	Exclude *bool  `json:"exclude,omitempty"`
+}
+
+// applyReasoning annotates an outgoing request with the provider's reasoning
+// setting. When the effort is unset ("auto") nothing is added, preserving the
+// previous behavior for non-reasoning models and providers that reject these
+// fields.
+//
+// OpenRouter accepts the `reasoning` object with an `effort` (or
+// `enabled:false` to turn thinking off). The standard OpenAI-compatible field
+// is the top-level `reasoning_effort` string.
+func (c *OpenAIClient) applyReasoning(req *openAIChatRequest) {
+	switch c.reasoningEffort {
+	case "none":
+		if c.isOpenRouter {
+			off := false
+			req.Reasoning = &openAIReasoning{Enabled: &off}
+		} else {
+			req.ReasoningEffort = "none"
+		}
+	case "minimal", "low", "medium", "high":
+		if c.isOpenRouter {
+			req.Reasoning = &openAIReasoning{Effort: c.reasoningEffort}
+		} else {
+			req.ReasoningEffort = c.reasoningEffort
+		}
+	default:
+		// "" / "auto" — send nothing.
+	}
 }
 
 type openAIChatRequest struct {
@@ -55,6 +114,8 @@ type openAIChatRequest struct {
 	Stream           bool                `json:"stream,omitempty"`
 	StreamOptions    *streamOptions      `json:"stream_options,omitempty"`
 	MaxTokens        int                 `json:"max_tokens,omitempty"`
+	Reasoning        *openAIReasoning    `json:"reasoning,omitempty"`
+	ReasoningEffort  string              `json:"reasoning_effort,omitempty"`
 	Temperature      float64             `json:"temperature,omitempty"`
 	TopP             float64             `json:"top_p,omitempty"`
 	FrequencyPenalty float64             `json:"frequency_penalty,omitempty"`
@@ -137,6 +198,7 @@ func (c *OpenAIClient) ChatCompletionWithPayload(ctx context.Context, messages [
 		Temperature: 0.1,
 		MaxTokens:   c.maxTokens,
 	}
+	c.applyReasoning(&reqBody)
 
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
@@ -230,6 +292,7 @@ func (c *OpenAIClient) ChatCompletionWithTools(ctx context.Context, messages []C
 		MaxTokens:   c.maxTokens,
 		Tools:       tools,
 	}
+	c.applyReasoning(&reqBody)
 
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
@@ -349,6 +412,7 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 		Stream:        true,
 		StreamOptions: &streamOptions{IncludeUsage: true},
 	}
+	c.applyReasoning(&reqBody)
 
 	jsonData, err := json.Marshal(reqBody)
 	if err != nil {
@@ -368,7 +432,7 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.streamClient.Do(req)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("failed to send request: %w", err)
 	}
@@ -379,6 +443,10 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 		log.Printf("[OpenAI] ERROR — HTTP %d from %s/chat/completions (model=%s): %s", resp.StatusCode, c.baseURL, c.model, string(body))
 		return nil, "", "", fmt.Errorf("OpenAI API returned status %d: %s", resp.StatusCode, string(body))
 	}
+
+	// Abort only if the stream goes silent (not on a total-timeout basis).
+	wd := newIdleWatchdog(resp.Body, sseIdleTimeout())
+	defer wd.Stop()
 
 	// Accumulate deltas into a final ChatMessage.
 	// rawText captures every successfully-parsed text delta so we can show
@@ -406,6 +474,7 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 	for scanner.Scan() {
+		wd.Touch()
 		line := scanner.Text()
 		streamChunks++
 		streamBytes += len(line)
@@ -422,6 +491,7 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 				Delta struct {
 					Content          string `json:"content"`
 					ReasoningContent string `json:"reasoning_content"`
+					Reasoning        string `json:"reasoning"`
 					ToolCalls        []struct {
 						Index    int    `json:"index"`
 						ID       string `json:"id"`
@@ -458,12 +528,17 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 		}
 		delta := chunk.Choices[0].Delta
 
-		// Reasoning content (o-series models)
-		if delta.ReasoningContent != "" {
-			rawText.WriteString(delta.ReasoningContent)
+		// Reasoning content. OpenAI/o-series use "reasoning_content";
+		// OpenRouter reasoning models (GLM, DeepSeek, etc.) use "reasoning".
+		reasoningDelta := delta.ReasoningContent
+		if reasoningDelta == "" {
+			reasoningDelta = delta.Reasoning
+		}
+		if reasoningDelta != "" {
+			rawText.WriteString(reasoningDelta)
 			if onEvent != nil {
 				onEvent(StreamEvent{Type: StreamReasoningStart})
-				onEvent(StreamEvent{Type: StreamContentDelta, Content: delta.ReasoningContent})
+				onEvent(StreamEvent{Type: StreamContentDelta, Content: reasoningDelta})
 			}
 			continue
 		}
@@ -515,6 +590,10 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 	}
 
 	if scanErr := scanner.Err(); scanErr != nil {
+		if wd.Stalled() {
+			log.Printf("[OpenAI] stream stalled from %s (model=%s): no data for %s", c.baseURL, c.model, sseIdleTimeout())
+			return nil, "", "", ErrStreamStalled
+		}
 		log.Printf("[OpenAI] ERROR — SSE stream error from %s (model=%s): %v", c.baseURL, c.model, scanErr)
 		return nil, "", "", fmt.Errorf("SSE stream error: %w", scanErr)
 	}

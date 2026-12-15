@@ -99,7 +99,7 @@ func (s *headlessServer) handleVizPageBundle(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	includeData := r.URL.Query().Get("data") != "0"
-	raw, err := services.BuildVizPageBundle(id, includeData)
+	raw, err := services.BuildVizPageBundle(id, includeData, false)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "bundle_failed", err.Error())
 		return

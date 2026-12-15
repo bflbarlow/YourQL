@@ -74,7 +74,9 @@ func PublishVizPage(ctx context.Context, id int64, opts PublishOptions) (*Publis
 		}
 	}
 
-	zipData, err := BuildVizPageBundle(id, includeData)
+	// hostShell=true: publish a DATA-FREE shell (see BuildVizPageBundle). Online
+	// injects the payload at serve time, so a refresh rewrites data.json only.
+	zipData, err := BuildVizPageBundle(id, includeData, true)
 	if err != nil {
 		return nil, err
 	}

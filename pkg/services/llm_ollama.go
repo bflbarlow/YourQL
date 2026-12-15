@@ -25,6 +25,9 @@ type OllamaClient struct {
 	model      string
 	maxTokens  int
 	httpClient *http.Client
+	// streamClient has no total timeout (see newStreamHTTPClient); used for
+	// NDJSON streaming responses, bounded by an idleWatchdog instead.
+	streamClient *http.Client
 }
 
 type ollamaChatRequest struct {
@@ -61,10 +64,11 @@ func NewOllamaClient(provider *models.LLMProvider) (LLMClient, error) {
 	}
 	baseURL = removeTrailingSlash(baseURL)
 	return &OllamaClient{
-		baseURL:    baseURL,
-		model:      model,
-		maxTokens:  effectiveMaxTokens(provider),
-		httpClient: &http.Client{Timeout: 180 * time.Second, Transport: newDiagTransport(nil)},
+		baseURL:      baseURL,
+		model:        model,
+		maxTokens:    effectiveMaxTokens(provider),
+		httpClient:   &http.Client{Timeout: 180 * time.Second, Transport: newDiagTransport(nil)},
+		streamClient: newStreamHTTPClient(),
 	}, nil
 }
 
@@ -176,7 +180,7 @@ func (c *OllamaClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.streamClient.Do(req)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("failed to send request: %w", err)
 	}
@@ -187,12 +191,17 @@ func (c *OllamaClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 		return nil, "", "", fmt.Errorf("Ollama API returned status %d: %s", resp.StatusCode, string(body))
 	}
 
+	// Abort only if the stream goes silent (not on a total-timeout basis).
+	wd := newIdleWatchdog(resp.Body, sseIdleTimeout())
+	defer wd.Stop()
+
 	var fullText strings.Builder
 	var ollamaChunks, ollamaBytes int
 	scanner := bufio.NewScanner(resp.Body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 	for scanner.Scan() {
+		wd.Touch()
 		line := scanner.Text()
 		ollamaChunks++
 		ollamaBytes += len(line)
@@ -220,6 +229,10 @@ func (c *OllamaClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 	}
 
 	if scanErr := scanner.Err(); scanErr != nil {
+		if wd.Stalled() {
+			log.Printf("[Ollama] stream stalled from %s (model=%s): no data for %s", c.baseURL, c.model, sseIdleTimeout())
+			return nil, "", "", ErrStreamStalled
+		}
 		log.Printf("[Ollama] ERROR — NDJSON stream error from %s (model=%s): %v", c.baseURL, c.model, scanErr)
 		return nil, "", "", fmt.Errorf("NDJSON stream error: %w", scanErr)
 	}

@@ -94,6 +94,9 @@ type AnthropicClient struct {
 	apiKey     string
 	model      string
 	httpClient *http.Client
+	// streamClient has no total timeout (see newStreamHTTPClient); used for
+	// SSE streaming responses, bounded by an idleWatchdog instead.
+	streamClient *http.Client
 }
 
 // NewAnthropicClient creates a new Anthropic client from a provider configuration.
@@ -113,11 +116,12 @@ func NewAnthropicClient(provider *models.LLMProvider) (LLMClient, error) {
 	}
 
 	return &AnthropicClient{
-		baseURL:    baseURL,
-		apiKey:     *provider.APIKey,
-		model:      model,
-		maxTokens:  effectiveMaxTokens(provider),
-		httpClient: &http.Client{Timeout: 300 * time.Second, Transport: newDiagTransport(nil)},
+		baseURL:      baseURL,
+		apiKey:       *provider.APIKey,
+		model:        model,
+		maxTokens:    effectiveMaxTokens(provider),
+		httpClient:   &http.Client{Timeout: 300 * time.Second, Transport: newDiagTransport(nil)},
+		streamClient: newStreamHTTPClient(),
 	}, nil
 }
 
@@ -486,7 +490,7 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 	}
 	anthropicHeaders(req, c.apiKey)
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.streamClient.Do(req)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("failed to send request: %w", err)
 	}
@@ -497,6 +501,10 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 		log.Printf("[Anthropic] ERROR — HTTP %d from %s (model=%s): %s", resp.StatusCode, c.baseURL, c.model, string(body))
 		return nil, "", "", fmt.Errorf("Anthropic API returned status %d: %s", resp.StatusCode, string(body))
 	}
+
+	// Abort only if the stream goes silent (not on a total-timeout basis).
+	wd := newIdleWatchdog(resp.Body, sseIdleTimeout())
+	defer wd.Stop()
 
 	// Per-block accumulators (indexed by content block index).
 	type blockAccum struct {
@@ -525,6 +533,7 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 
 	var currentEvent string
 	for scanner.Scan() {
+		wd.Touch()
 		line := scanner.Text()
 		streamChunks++
 		streamBytes += len(line)
@@ -647,6 +656,10 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 	}
 
 	if scanErr := scanner.Err(); scanErr != nil {
+		if wd.Stalled() {
+			log.Printf("[Anthropic] stream stalled from %s (model=%s): no data for %s", c.baseURL, c.model, sseIdleTimeout())
+			return nil, "", "", ErrStreamStalled
+		}
 		log.Printf("[Anthropic] ERROR — SSE stream error from %s (model=%s): %v", c.baseURL, c.model, scanErr)
 		return nil, "", "", fmt.Errorf("SSE stream error: %w", scanErr)
 	}

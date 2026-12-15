@@ -184,8 +184,8 @@ User Question → Discussion Engine → LLM Prompt → LLM API → LLM Response
 | **LLM Providers** | `llm_openai.go`, `llm_anthropic.go`, `llm_ollama.go`, `llm_local.go` | Provider-specific implementations. |
 | **Models** | `pkg/models/*.go` | Data structures, DB schema, migrations. |
 | **Frontend** | `frontend/src/` | Svelte 5 components. |
-| **Viz Pages (pure pkg)** | `pkg/vizpages/*.go` | Manifest parse/validate, SQL marker extraction + binding, HTML assembly + JS syntax check, deterministic bundle + `bundle_hash`, builder prompt/tools. Pure — no `models`/Wails imports (see §1.7). |
-| **Viz Page services** | `pkg/services/vizpage_*.go`, `pkg/services/vizpages.go` | LLM-driven builder loop, query runner, export (single-file HTML / bundle), tags, inline chat, asset registry, publish client. |
+| **Viz Pages (pure pkg)** | `pkg/vizpages/*.go` | Manifest parse/validate, `{{name}}` placeholder extraction + binding, RBS/1 (`rbs.go`: manifest/connections/`rbs1:` hash), HTML assembly + JS syntax check, deterministic bundle + `bundle_hash`, builder prompt/tools. Pure — no `models`/Wails imports (see §1.7). |
+| **Viz Page services** | `pkg/services/vizpage_*.go`, `pkg/services/vizpages.go` | LLM-driven builder loop (`write_query` = one file per query), query runner, multi-connection catalog/routing, export (single-file HTML / bundle / Markdown / CSV / PNG), tags, inline chat, asset registry, publish client. |
 | **Online integration** | `pkg/services/online_*.go`, `app_online.go` | Token store (OS keychain, opt-out), YourQL Online API client, account state, Viz Page publishing. |
 
 ### 1.3 The Agentic Tool-Calling Loop
@@ -348,14 +348,24 @@ A **Viz Page** is a user-built, self-contained HTML report over a data source
 pipeline:
 
 - **`pkg/vizpages/` is a pure package** (like `pkg/engine/`): it parses and
-  validates the YAML manifest, extracts `:name` SQL markers, binds parameters,
-  assembles the served HTML, checks JavaScript syntax, and computes the
-  deterministic `bundle_hash`. It does **not** import `pkg/models`, Wails, or
-  `database/sql`.
+  validates the YAML manifest, extracts `{{name}}` placeholders (`:name` is
+  accepted as an alias), binds parameters, assembles the served HTML, checks
+  JavaScript syntax, implements the RBS/1 report-bundle standard
+  (`rbs.go` — manifest rendering, connections, the `rbs1:` bundle hash), and
+  computes the deterministic `bundle_hash`. It does **not** import
+  `pkg/models`, Wails, or `database/sql`.
 - **`pkg/services/vizpage_*.go`** owns the impure half: the LLM-driven builder
   loop (`vizpage_builder.go`), the query runner, single-file HTML / bundle
-  export (`vizpage_export.go`), tags, the inline "Edit with AI" chat, and
-  publishing (`vizpage_publish.go`).
+  export (`vizpage_export.go`), the connection catalog / per-query routing
+  (`vizpage_connections.go`), the per-query file view (`vizpage_queries.go`),
+  tags, the inline "Edit with AI" chat, and publishing (`vizpage_publish.go`).
+- **Queries are authored one per file.** The builder's `write_query(name, sql)`
+  tool upserts a single `queries/<name>.sql` unit per call instead of pasting
+  SQL into one blob; `sql_text` remains the canonical store and the per-query
+  files are materialised on demand (`ListVizPageQueries`). A bundle may route
+  different queries to different connections (`queries[].connection`, RBS §8.9);
+  `Runner.Connections` resolves each name to an executor. One bundle never joins
+  across connections — combine result sets in JavaScript.
 - **The frontend** lives in `frontend/src/VizPageTab.svelte`,
   `VizPagesView.svelte`, and `frontend/src/components/vizpages/`.
 
@@ -365,17 +375,31 @@ pipeline (`ExecuteSQLWithParams` → `engine.ValidateReadOnlySQL`). A Viz Page
 can never write to a data source.
 
 **Two parameter layers (do not conflate).** *Query Parameters* (`parameters:`
-in the manifest) are bound into SQL as `:name` placeholders — they limit data
-at the source. *Client-side filters* are built inside the page HTML over rows
+in the manifest) are bound into SQL as `{{name}}` placeholders (`:name` is an
+accepted alias) — they limit data at the source. Each parameter declares a
+`type` (`string`/`number`/`boolean`/`date`/`date_range`/`enum`, plus the
+structural `identifier`/`column`/`table` resolved against an `options`
+allowlist, never bound) and may be `immutable` (frozen into a signed link). *Client-side filters* are built inside the page HTML over rows
 the page already received. The top parameter bar is for Query Parameters only;
 there is no `filters:` block in the manifest.
 
 **Publishing to YourQL Online is opt-in and snapshot-only in v1.** The desktop
 uploads a deterministic zip (`BuildVizPageBundle`) carrying the source
-artifacts and — when `includeData=true` — the report's real rows (`data.json`)
-plus the pre-assembled `document.html`. `bundle_hash` (over `yaml`+`sql`+`html`
-only) is the idempotency key. The wire contract is
-`YOURQL_ONLINE_LOCAL_AGREEMENT.md`.
+artifacts and — when `includeData=true` — the report's real rows (`data.json`).
+In the publish path (`BuildVizPageBundle(id, includeData, hostShell=true)`) the
+`document.html` member is a **data-free shell** (template + inlined libraries +
+runtime bridge, no run data): a pure function of the bundle, so a refresh
+rewrites `data.json` only and the host injects the payload at serve time as
+`<script type="application/json" id="report-payload">…</script>` (RBS §6.2
+fallback), which the bridge reads on load. The local **Bundle** export,
+base64 export, and headless `GET /bundle` pass `hostShell=false` and keep the
+baked, directly-runnable `document.html`; `ExportVizPageHTML` is unchanged. `bundle_hash` (over `yaml`+`sql`+`html`
+only, prefix `sha256:`) is the idempotency key. Separately, the payload now
+carries the **RBS/1** bundle hash as `hash` (prefix `rbs1:`, over
+`manifest.yaml` + entry + `queries/*.sql` + resolved assets per RBS §3.5,
+`BundleHashFiles`); the runtime exposes it as `window.ReportBundle.hash`
+alongside `name`/`bundle`, and the export records it as `manifest.json.rbs_hash`.
+The wire contract is `YOURQL_ONLINE_LOCAL_AGREEMENT.md`.
 
 ---
 
@@ -490,7 +514,7 @@ All application data is stored in `~/.yourql/yourql.db`. Tables, as of
 |---|---|
 | `conversations` | Discussions (title, settings, status) |
 | `conversation_messages` | Messages (user, assistant, system, exploration) — includes rendered HTML content, raw LLM content, SQL results, tool transcript |
-| `llm_providers` | AI provider configs (name, type, model, API key) |
+| `llm_providers` | AI provider configs (name, type, model, API key, `max_tokens`, `reasoning_effort`) |
 | `data_sources` | DB connection configs (name, type, credentials, per-source JSON config) |
 | `skills` | Reusable Markdown prompt fragments |
 | `conversation_skills` | Many-to-many: active skills per discussion |
@@ -610,6 +634,32 @@ the running process. Get this wrong and the user loses the app, not just data.
   in a way that makes the app feel like a black box.
 - **Empty and error states need real content**, not blank screens — tell the
   user what happened and what they can do next.
+
+### 3.10 LLM Streaming Timeouts
+
+- **A streaming request must use an idle timeout, never
+  `http.Client.Timeout`.** `http.Client.Timeout` is an absolute wall-clock
+  deadline for the entire request *including reading the streamed body*; applied
+  to SSE it kills a long but healthy generation mid-flight (observed live: a
+  builder round that streamed for 300 s died with `SSE stream error: context
+  deadline exceeded`). The four streaming clients (`llm_openai.go`,
+  `llm_anthropic.go`, `llm_ollama.go`, `llm_local.go`) therefore use a separate
+  `streamClient` (`newStreamHTTPClient`, `pkg/services/sse_idle.go`) with **no
+  total timeout**, a 60 s `ResponseHeaderTimeout` to bound the pre-stream phase,
+  and an **idle watchdog** that aborts the body only after the stream goes
+  completely silent for the idle window (default 180 s;
+  `YOURQL_SSE_IDLE_SECONDS` overrides). The blocking (non-streaming) calls keep
+  the original `httpClient` with its total timeout.
+- **A stalled stream is `ErrStreamStalled`, and callers may retry it.** When the
+  watchdog fires the client returns the sentinel `ErrStreamStalled` rather than
+  a raw transport error. Because a stalled round commits no assistant message
+  and no tool calls, `BuildVizPage` retries the round (bounded; hidden reasoning
+  is disabled copy-on-write on the first stall) instead of aborting the whole
+  build. Detect it with `errors.Is`, and keep it distinct from a real transport
+  error and from `ctx` cancellation.
+- **Keep this path shared and tested.** All four providers use the same helper;
+  `sse_idle_test.go` covers the watchdog fire/reset/stop and an end-to-end
+  stalled stream. Re-run it whenever you touch a streaming client.
 
 ---
 
@@ -785,8 +835,8 @@ When changing database-related code, test with:
 | Chat view | `frontend/src/ConversationView.svelte` |
 | Settings view | `frontend/src/SettingsView.svelte` |
 | Charts | `frontend/src/VizChart.svelte` |
-| Viz Pages (pure package) | `pkg/vizpages/` (`bundle.go` `BundleHash`, `validate.go`, `assemble.go`, `builder.go`) |
-| Viz Page services | `pkg/services/vizpage_builder.go`, `vizpage_export.go`, `vizpages.go` |
+| Viz Pages (pure package) | `pkg/vizpages/` (`bundle.go` `BundleHash`/`BundleHashFiles`, `rbs.go`, `validate.go`, `assemble.go`, `builder.go`, `runner.go`) |
+| Viz Page services | `pkg/services/vizpage_builder.go`, `vizpage_export.go`, `vizpage_connections.go`, `vizpage_queries.go`, `vizpages.go` |
 | Online API client / account | `pkg/services/online_client.go`, `online_account.go`, `online_tokenstore*.go` |
 | Viz Page UI | `frontend/src/VizPageTab.svelte`, `VizPagesView.svelte`, `components/vizpages/` |
 | App data storage | `~/.yourql/yourql.db` |

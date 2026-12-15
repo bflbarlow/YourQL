@@ -127,15 +127,17 @@
     <strong>⚠ Use with caution.</strong> Changing prompts or tool descriptions in ways that contradict YourQL's designed functionality — such as removing instructions about read-only queries, altering the one-shot finality rule, or rewriting parameter descriptions to claim capabilities the tools don't have — will cause models to use tools incorrectly and may break core application behavior. If things go wrong, use <strong>Restore All Defaults</strong> below.
   </div>
 
+  <div class="settings-header-row">
+    <button class="btn btn-secondary" onclick={resetAllAgentLoop}>
+      Restore All Defaults
+    </button>
+  </div>
+
   {#if agentLoopStatus}
     <div class="status-message {agentLoopStatus.startsWith('Error') ? 'error' : 'success'}">
       {agentLoopStatus}
     </div>
   {/if}
-
-  <button class="btn btn-secondary" onclick={resetAllAgentLoop} style="margin-bottom: var(--space-4xl);">
-    Restore All Defaults
-  </button>
 
   {#each sectionNames as section}
     {@const sectionFields = agentLoopFields.filter(f => f.section === section)}

@@ -19,6 +19,10 @@ type VizPageInput struct {
 	SQLText       string `json:"sql_text"`
 	HTMLText      string `json:"html_text"`
 	LLMProviderID *int64 `json:"llm_provider_id,omitempty"`
+	// Prompt is the natural-language brief that authored the dashboard. It is
+	// stored for display only. On update an empty string leaves the stored
+	// prompt untouched (so chat edits never clobber the original brief).
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // VizPageRefreshResult is returned to the frontend after a refresh.
@@ -142,6 +146,17 @@ func vizPageValidateOptions() vizpages.ValidateOptions {
 			}
 			return true, active
 		},
+		ConnectionExists: func(name string) bool {
+			if models.DB == nil {
+				return true
+			}
+			catalog, err := LoadConnectionCatalog()
+			if err != nil {
+				return true // fail open: never block a build on a catalog read error
+			}
+			_, ok := catalog[connectionKey(name)]
+			return ok
+		},
 	}
 }
 
@@ -165,10 +180,10 @@ func CreateVizPage(input VizPageInput) (*models.VizPage, error) {
 
 	res, err := models.DB.Exec(
 		`INSERT INTO viz_pages
-		 (name, description, data_source_id, yaml_text, sql_text, html_text, manifest_json, bundle_hash,
+		 (name, description, prompt, data_source_id, yaml_text, sql_text, html_text, manifest_json, bundle_hash,
 		  query_count, library_ids, llm_provider_id, refresh_mode, refresh_interval_seconds)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		m.Name, m.Description, m.DataSourceID, input.YAMLText, input.SQLText, input.HTMLText,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		m.Name, m.Description, input.Prompt, m.DataSourceID, input.YAMLText, input.SQLText, input.HTMLText,
 		string(manifestJSON), hash, len(bundle.Queries), bundle.LibraryIDs(), llm,
 		m.Refresh.Mode, m.Refresh.IntervalSeconds,
 	)
@@ -204,11 +219,11 @@ func UpdateVizPage(id int64, input VizPageInput) (*models.VizPage, error) {
 	_, err = models.DB.Exec(
 		`UPDATE viz_pages SET name = ?, description = ?, data_source_id = ?, yaml_text = ?, sql_text = ?, html_text = ?,
 		 manifest_json = ?, bundle_hash = ?, query_count = ?, library_ids = ?, refresh_mode = ?,
-		 refresh_interval_seconds = ?, version = version + 1, updated_at = CURRENT_TIMESTAMP
+		 refresh_interval_seconds = ?, prompt = COALESCE(NULLIF(?, ''), prompt), version = version + 1, updated_at = CURRENT_TIMESTAMP
 		 WHERE id = ? AND status != 'deleted'`,
 		m.Name, m.Description, m.DataSourceID, input.YAMLText, input.SQLText, input.HTMLText,
 		string(manifestJSON), hash, len(bundle.Queries), bundle.LibraryIDs(), m.Refresh.Mode,
-		m.Refresh.IntervalSeconds, id,
+		m.Refresh.IntervalSeconds, input.Prompt, id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update viz page: %w", err)
@@ -272,7 +287,7 @@ func boolToInt(b bool) int {
 // GetVizPage loads a viz page row by id.
 func GetVizPage(id int64) (*models.VizPage, error) {
 	vp, err := scanVizPage(models.DB.QueryRow(
-		`SELECT id, name, description, data_source_id, yaml_text, sql_text, html_text, manifest_json, bundle_hash,
+		`SELECT id, name, description, prompt, data_source_id, yaml_text, sql_text, html_text, manifest_json, bundle_hash,
 		 query_count, library_ids, llm_provider_id, refresh_mode, refresh_interval_seconds,
 		 last_run_id, last_run_at, last_run_status, last_run_error, last_run_duration_ms, last_row_count,
 		 pinned, status, version, created_at, updated_at, deleted_at
@@ -290,7 +305,7 @@ func GetVizPage(id int64) (*models.VizPage, error) {
 func ListVizPages(includeArchived bool) ([]*models.VizPage, error) {
 	// The list intentionally omits the large artifact texts (yaml/sql/html) so
 	// the query stays light; the detail view loads them via GetVizPage.
-	const listCols = `id, name, description, data_source_id, '' AS yaml_text, '' AS sql_text, '' AS html_text, manifest_json, bundle_hash,
+	const listCols = `id, name, description, prompt, data_source_id, '' AS yaml_text, '' AS sql_text, '' AS html_text, manifest_json, bundle_hash,
 		 query_count, library_ids, llm_provider_id, refresh_mode, refresh_interval_seconds,
 		 last_run_id, last_run_at, last_run_status, last_run_error, last_run_duration_ms, last_row_count,
 		 pinned, status, version, created_at, updated_at, deleted_at`
@@ -479,20 +494,27 @@ func runVizPageBundleContext(ctx context.Context, bundle *vizpages.Bundle, conn 
 	if theme == "" {
 		theme = "light"
 	}
+	resolver, err := newVizPageConnectionResolver(conn)
+	if err != nil {
+		return nil, err
+	}
 	runner := &vizpages.Runner{
-		Executor: &vizPageExecutor{conn: conn},
-		Store:    &vizPageStore{},
-		Assets:   NewVizPageAssetResolver(),
-		Now:      time.Now,
+		Executor:    &vizPageExecutor{conn: conn},
+		Connections: resolver,
+		Store:       &vizPageStore{},
+		Assets:      NewVizPageAssetResolver(),
+		Now:         time.Now,
 	}
 	nonce := newNonce()
 	opts := vizpages.RunOptions{
-		PageID:  pageID,
-		Trigger: trigger,
-		Params:  params,
-		Theme:   theme,
-		Nonce:   nonce,
-		Style:   vizPagePlaceholderStyle(conn.Type),
+		PageID:     pageID,
+		Trigger:    trigger,
+		Params:     params,
+		Theme:      theme,
+		Nonce:      nonce,
+		Style:      vizPagePlaceholderStyle(conn.Type),
+		Connection: connectionKey(conn.Name),
+		Dialect:    vizpages.DialectForDataSource(conn.Type),
 	}
 	res, err := runner.Run(ctx, bundle, opts, vizPageValidateOptions())
 	if err != nil {
@@ -697,8 +719,9 @@ func scanVizPageRows(row rowScanner) (*models.VizPage, error) {
 	var lastRunAt sql.NullTime
 	var lastRunErr sql.NullString
 	var deletedAt sql.NullTime
+	var prompt sql.NullString
 	err := row.Scan(
-		&vp.ID, &vp.Name, &vp.Description, &vp.DataSourceID, &vp.YAMLText, &vp.SQLText, &vp.HTMLText,
+		&vp.ID, &vp.Name, &vp.Description, &prompt, &vp.DataSourceID, &vp.YAMLText, &vp.SQLText, &vp.HTMLText,
 		&vp.ManifestJSON, &vp.BundleHash, &vp.QueryCount, &vp.LibraryIDs, &llmID, &vp.RefreshMode,
 		&vp.RefreshIntervalSeconds, &lastRunID, &lastRunAt, &vp.LastRunStatus, &lastRunErr,
 		&vp.LastRunDurationMS, &vp.LastRowCount, &vp.Pinned, &vp.Status, &vp.Version,
@@ -721,6 +744,9 @@ func scanVizPageRows(row rowScanner) (*models.VizPage, error) {
 	}
 	if deletedAt.Valid {
 		vp.DeletedAt = &deletedAt.Time
+	}
+	if prompt.Valid {
+		vp.Prompt = prompt.String
 	}
 	return &vp, nil
 }

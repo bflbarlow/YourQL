@@ -147,6 +147,20 @@ export namespace main {
 		    return a;
 		}
 	}
+	export class ConnectionInfo {
+	    name: string;
+	    dialect: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConnectionInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.dialect = source["dialect"];
+	    }
+	}
 	export class DataSourceSetting {
 	    id: number;
 	    name: string;
@@ -226,6 +240,7 @@ export namespace main {
 	    maxTokens: number;
 	    modelMaxTokens: number;
 	    contextWindow: number;
+	    reasoningEffort: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new LLMProviderSetting(source);
@@ -243,6 +258,7 @@ export namespace main {
 	        this.maxTokens = source["maxTokens"];
 	        this.modelMaxTokens = source["modelMaxTokens"];
 	        this.contextWindow = source["contextWindow"];
+	        this.reasoningEffort = source["reasoningEffort"];
 	    }
 	}
 	export class SchemaColumnPreview {
@@ -526,6 +542,7 @@ export namespace models {
 	    id: number;
 	    name: string;
 	    description: string;
+	    prompt?: string;
 	    data_source_id: number;
 	    yaml_text: string;
 	    sql_text: string;
@@ -564,6 +581,7 @@ export namespace models {
 	        this.id = source["id"];
 	        this.name = source["name"];
 	        this.description = source["description"];
+	        this.prompt = source["prompt"];
 	        this.data_source_id = source["data_source_id"];
 	        this.yaml_text = source["yaml_text"];
 	        this.sql_text = source["sql_text"];
@@ -892,6 +910,7 @@ export namespace services {
 	    sql_text: string;
 	    html_text: string;
 	    llm_provider_id?: number;
+	    prompt?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new VizPageInput(source);
@@ -903,6 +922,7 @@ export namespace services {
 	        this.sql_text = source["sql_text"];
 	        this.html_text = source["html_text"];
 	        this.llm_provider_id = source["llm_provider_id"];
+	        this.prompt = source["prompt"];
 	    }
 	}
 	export class VizPageBuilderConfig {
@@ -1083,6 +1103,22 @@ export namespace services {
 		}
 	}
 	
+	export class VizPageQueryFile {
+	    name: string;
+	    sql: string;
+	    sort_order: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageQueryFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.sql = source["sql"];
+	        this.sort_order = source["sort_order"];
+	    }
+	}
 	
 	export class VizPageSettingsInput {
 	    name: string;
@@ -1135,6 +1171,7 @@ export namespace vizpages {
 	    index: Record<string, number>;
 	    row_count: number;
 	    truncated: boolean;
+	    error?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new QueryResultData(source);
@@ -1147,6 +1184,7 @@ export namespace vizpages {
 	        this.index = source["index"];
 	        this.row_count = source["row_count"];
 	        this.truncated = source["truncated"];
+	        this.error = source["error"];
 	    }
 	}
 	export class RunInfo {
@@ -1168,7 +1206,11 @@ export namespace vizpages {
 	    }
 	}
 	export class Payload {
+	    schema: string;
 	    version: number;
+	    bundle: string;
+	    name: string;
+	    hash: string;
 	    page: PageInfo;
 	    bundle_hash: string;
 	    params: Record<string, string>;
@@ -1183,7 +1225,11 @@ export namespace vizpages {
 	
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.schema = source["schema"];
 	        this.version = source["version"];
+	        this.bundle = source["bundle"];
+	        this.name = source["name"];
+	        this.hash = source["hash"];
 	        this.page = this.convertValues(source["page"], PageInfo);
 	        this.bundle_hash = source["bundle_hash"];
 	        this.params = source["params"];

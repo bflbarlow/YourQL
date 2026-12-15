@@ -1,16 +1,16 @@
 <script>
   import { ArrowLeft, Wand2, BarChart3, FileSpreadsheet, RefreshCw, Settings, Upload } from 'lucide-svelte'
   import { requestVizPagePNG } from './lib/vizpageBridge.js'
+  import { ONLINE_AVAILABLE } from './lib/features.js'
   import {
     GetVizPage, GetVizPageParameters, ListVizPageRuns, GetVizPageDocument,
     RefreshVizPage, GetVizPageRegistry,
-    ExportVizPageMarkdown, ExportVizPageCSV, ExportVizPageBundle,
-    SaveVizPageHTML,
+    SaveVizPageHTML, SaveVizPageMarkdown, SaveVizPageCSV, SaveVizPagePNG, SaveVizPageBundle,
     PrintVizPage,
     ListDataSources, ListLLMProviders,
     PublishVizPage, GetOnlineAccount,
   } from '../wailsjs/go/main/App.js'
-  import { EventsOn } from '../wailsjs/runtime/runtime.js'
+  import { EventsOn, BrowserOpenURL } from '../wailsjs/runtime/runtime.js'
   import VizPageChart from './components/vizpages/VizPageChart.svelte'
   import VizPageDocument from './components/vizpages/VizPageDocument.svelte'
   import VizPageChat from './components/vizpages/VizPageChat.svelte'
@@ -187,51 +187,48 @@
     }
   }
 
-  function download(filename, content, type = 'text/plain') {
-    const blob = content instanceof Blob ? content : new Blob([content], { type })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    a.click()
-    URL.revokeObjectURL(url)
-  }
-
+  // Every export goes through the Go side (a native save dialog): a programmatic
+  // blob/<a download> is ignored by the Wails WKWebView, so the file would
+  // otherwise never land on disk. Each returns "" on success or user-cancel, or
+  // an error message string.
   async function handleExport(kind) {
-    const slug = (page?.name || 'viz-page').toLowerCase().replace(/[^a-z0-9]+/g, '-')
     try {
       if (kind === 'html') {
-        // Save through Go (native dialog): a blob download is ignored by the
-        // Wails WKWebView, so the file never actually lands on disk.
         const msg = await SaveVizPageHTML(pageId)
         if (msg) error = msg
       } else if (kind === 'markdown') {
-        download(`${slug}.md`, await ExportVizPageMarkdown(pageId), 'text/markdown')
+        const msg = await SaveVizPageMarkdown(pageId)
+        if (msg) error = msg
       } else if (kind === 'csv') {
-        const csvs = await ExportVizPageCSV(pageId)
-        for (const [name, content] of Object.entries(csvs || {})) {
-          download(`${slug}-${name}.csv`, content, 'text/csv')
-        }
+        const msg = await SaveVizPageCSV(pageId)
+        if (msg) error = msg
       } else if (kind === 'bundle') {
-        const b64 = await ExportVizPageBundle(pageId, true)
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
-        download(`${slug}-bundle.zip`, new Blob([bytes], { type: 'application/zip' }))
+        const msg = await SaveVizPageBundle(pageId, true)
+        if (msg) error = msg
       } else if (kind === 'png') {
         const dataUrl = await requestVizPagePNG(frameEl, result?.nonce)
-        const a = document.createElement('a')
-        a.href = dataUrl
-        a.download = `${slug}.png`
-        a.click()
+        const msg = await SaveVizPagePNG(pageId, dataUrl)
+        if (msg) error = msg
       }
     } catch (e) {
       error = String(e)
     }
   }
 
-  // After a chat edit, the SQL/manifest may have changed (e.g. a query added or
-  // a parameter removed). Re-run the queries so the payload matches the new
-  // bundle — reloading the old result would leave the page blank.
+  // After a chat edit, the SQL/manifest may have changed (e.g. a query or a
+  // Query Parameter added/removed). Re-read the page AND its parameter index so
+  // any new parameters show up in the top bar without leaving the tab — the bar
+  // is otherwise only rebuilt by load() when the page is reopened. Keep the
+  // values the user already set; seed the default for parameters that are new.
+  // Then re-run the queries so the payload matches the new bundle (reloading the
+  // old result would leave the page blank).
   async function reloadDocument() {
+    const prev = { ...values }
+    page = await GetVizPage(pageId)
+    parameters = (await GetVizPageParameters(pageId)) || []
+    const next = {}
+    for (const p of parameters) next[p.name] = p.name in prev ? prev[p.name] : initValue(p)
+    values = next
     await refresh('manual')
   }
 
@@ -288,14 +285,14 @@
 <div class="viz-tab">
   <header class="viz-tab-header">
     <button class="btn-icon" title="Back" onclick={() => onBack?.()}><ArrowLeft size={16} /></button>
-    <h2>{page?.name || 'Viz Page'}</h2>
+    <h2>{page?.name || 'Dashboard'}</h2>
     <span class={statusClass()} title="Last run status">{statusLabel()}</span>
     {#if page?.last_run_at}
       <span class="header-meta">last run {new Date(page.last_run_at).toLocaleString()}</span>
     {/if}
     <div class="segmented">
       <button class:active={activeComponent === 'chart'} onclick={() => (activeComponent = 'chart')}>
-        <BarChart3 size={14} /> Viz Page
+        <BarChart3 size={14} /> Dashboard
       </button>
       <button class:active={activeComponent === 'page'} onclick={() => (activeComponent = 'page')}>
         <FileSpreadsheet size={14} /> Details
@@ -311,7 +308,12 @@
     <button class="btn-icon" title="Viz page settings" aria-label="Viz page settings" onclick={() => (showSettings = true)}>
       <Settings size={16} />
     </button>
-    <button class="btn" onclick={openPublish} title="Publish to YourQL Online">
+    <button
+      class="btn"
+      onclick={openPublish}
+      disabled={!ONLINE_AVAILABLE}
+      title={ONLINE_AVAILABLE ? 'Publish to YourQL Online' : 'Publishing to YourQL Online is coming soon'}
+    >
       <Upload size={14} /> Publish
     </button>
   </header>
@@ -350,14 +352,19 @@
       {/if}
       {#if publishError}<p class="publish-err">{publishError}</p>{/if}
       {#if publishResult?.remote_url}
-        <p class="publish-ok">Published: <a href={publishResult.remote_url} target="_blank" rel="noreferrer">{publishResult.remote_url}</a></p>
+        <p class="publish-ok">Published: <a href={publishResult.remote_url} onclick={(e) => { e.preventDefault(); BrowserOpenURL(publishResult.remote_url) }}>{publishResult.remote_url}</a></p>
       {/if}
     </div>
     {#snippet footer()}
-      <button class="publish-action" onclick={() => (showPublish = false)}>Cancel</button>
-      <button class="publish-action primary" onclick={doPublish} disabled={!publishConsent || publishBusy || !publishOrgs.length}>
-        {publishBusy ? publishPhase : 'Publish'}
-      </button>
+      {#if publishResult?.remote_url}
+        <!-- Published: Cancel/Publish no longer apply; offer a single exit. -->
+        <button class="publish-action primary" onclick={() => (showPublish = false)}>Done</button>
+      {:else}
+        <button class="publish-action" onclick={() => (showPublish = false)} disabled={publishBusy}>Cancel</button>
+        <button class="publish-action primary" onclick={doPublish} disabled={!publishConsent || publishBusy || !publishOrgs.length}>
+          {publishBusy ? publishPhase : 'Publish'}
+        </button>
+      {/if}
     {/snippet}
   </Modal>
 
@@ -480,7 +487,8 @@
     padding: 5px 10px; border: 1px solid var(--border-primary); border-radius: 6px;
     background: var(--bg-primary); color: var(--text-secondary); cursor: pointer;
   }
-  .btn:hover { background: var(--bg-secondary); }
+  .btn:hover:not(:disabled) { background: var(--bg-secondary); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
   .segmented { display: inline-flex; border: 1px solid var(--border-primary); border-radius: 6px; overflow: hidden; }
   .segmented button {
     display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; font-size: 0.8rem;

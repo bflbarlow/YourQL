@@ -25,7 +25,7 @@
     RemoveTagFromConversation, GetTagsForConversation, ListSkills,
     ListLLMProviders, ListDataSources, GetDiscussionDefaults,
     GetAppVersion, CheckForUpdate, DownloadUpdate, PerformUpgradeRestart,
-    GetAppSetting, SetAppSetting
+    GetAppSetting, SetAppSetting, ShouldShowGettingStarted
   } from '../wailsjs/go/main/App.js'
   import { createDefaultConversation } from './lib/api.js'
   import { MessageSquare, Settings, X, Search, ChevronRight, ChevronLeft, Plus, Info, Pin, PinOff, Tag, BarChart3, UserRound } from 'lucide-svelte'
@@ -42,6 +42,7 @@
   import ConfirmHost from './components/ui/ConfirmHost.svelte'
   import IconBtn from './components/ui/IconBtn.svelte'
   import EmptyState from './components/ui/EmptyState.svelte'
+  import GettingStarted from './components/GettingStarted.svelte'
 
   let activeView = $state('discussions')
   let activeVizPageId = $state(null)
@@ -69,6 +70,27 @@
     document.documentElement.setAttribute('data-minimalist', minimalist ? 'true' : 'false')
   }
   loadMinimalistMode()
+
+  // --- Getting Started landing page (first launch, or forced via .env) ---
+  let showGettingStarted = $state(false)
+
+  async function initGettingStarted() {
+    try {
+      // YOURQL_SHOW_GETTING_STARTED forces it on every launch (see .env).
+      if (await ShouldShowGettingStarted()) { showGettingStarted = true; return }
+      // Otherwise show it only the first time the app is ever opened.
+      const seen = await GetAppSetting('getting_started_seen')
+      if (seen !== 'true') { showGettingStarted = true }
+    } catch {
+      // If we can't tell, stay quiet rather than trap the user behind the tour.
+    }
+  }
+  initGettingStarted()
+
+  function dismissGettingStarted() {
+    showGettingStarted = false
+    SetAppSetting('getting_started_seen', 'true').catch(() => {})
+  }
 
   function handleKeydown(e) {
     if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'M' || e.key === 'm')) {
@@ -480,6 +502,10 @@
   }
 </script>
 
+{#if showGettingStarted}
+  <GettingStarted onDone={dismissGettingStarted} />
+{/if}
+
 {#if minimalist}
   <MinimalistView
     initialView={activeView === 'settings' ? 'settings' : activeView === 'about' ? 'about' : activeView === 'discussions' ? 'discussions' : 'discussion'}
@@ -530,11 +556,11 @@
       <button
         class="nav-item {activeView === 'vizpages' || activeView === 'vizpage' ? 'active' : ''}"
         onclick={() => activeView = 'vizpages'}
-        title="Viz Pages"
+        title="Dashboards"
       >
         <span class="nav-icon"><BarChart3 size={18} /></span>
         {#if !sidebarCollapsed}
-          <span>Viz Pages</span>
+          <span>Dashboards</span>
         {/if}
       </button>
 
@@ -1023,7 +1049,7 @@
     margin-bottom: var(--space-md);
     background: transparent;
     border: none;
-    border-radius: var(--radius-md);
+    border-radius: 0;
     color: var(--text-secondary);
     font-size: var(--font-lg);
     cursor: pointer;
@@ -1124,6 +1150,8 @@
     overflow-y: auto;
   }
 
+  /* The Discussions list chrome/rows below mirror the shared .list-view styles
+   * in src/lists.css (used by the Dashboards list). Keep the two in sync. */
   .conversations-list {
     display: flex;
     flex-direction: column;

@@ -262,7 +262,7 @@ func TestPayloadIndex(t *testing.T) {
 		Rows:     [][]interface{}{{"North", 10.0}},
 		RowCount: 1,
 	}
-	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", map[string]string{"m": "1"}, nil, "dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil)
+	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", "rbs1:abc", map[string]string{"m": "1"}, nil, "dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil, nil)
 	q := p.Queries["q"]
 	if q.Index["region"] != 0 || q.Index["revenue"] != 1 {
 		t.Fatalf("bad index: %#v", q.Index)
@@ -293,6 +293,30 @@ func TestAssembleInlines(t *testing.T) {
 	pageIdx := strings.Index(doc, "window.YourQLVizPage.ready.then")
 	if libIdx < 0 || pageIdx < 0 || libIdx > pageIdx {
 		t.Fatalf("library not before page script (lib=%d page=%d)", libIdx, pageIdx)
+	}
+}
+
+// TestAssembleRuntimeEscapeHtml guards the runtime HTML-escape helper. Models
+// repeatedly hand-roll an esc() whose entity values get written as the raw
+// characters (e.g. "&" instead of "&amp;"), producing a JS syntax error; the
+// helper must ship with the correct entity strings and keep the bridge valid.
+func TestAssembleRuntimeEscapeHtml(t *testing.T) {
+	b, _ := ParseBundle(exampleYAML, exampleSQL, exampleHTML)
+	assets := []ResolvedAsset{{LibraryID: "chart.js", Version: "4.5.1", Kind: "js", Content: "window.Chart=function(){};"}}
+	doc, err := Assemble(b, nil, assets, AssembleOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(doc, "escapeHtml: function") {
+		t.Fatal("runtime must expose escapeHtml")
+	}
+	for _, want := range []string{`"&amp;"`, `"&lt;"`, `"&gt;"`, `"&quot;"`, `"&#39;"`} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("escapeHtml entity %s missing or mangled", want)
+		}
+	}
+	if err := ValidateHTMLScripts(doc); err != nil {
+		t.Fatalf("assembled document has an invalid script: %v", err)
 	}
 }
 
@@ -714,9 +738,9 @@ func TestSplitValues(t *testing.T) {
 // parameters and report filters in separate fields.
 func TestBuildPayloadSeparatesParamsAndFilters(t *testing.T) {
 	res := &engine.QueryResult{Columns: []string{"x"}, Rows: [][]interface{}{{1}}, RowCount: 1}
-	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc",
+	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", "rbs1:abc",
 		map[string]string{"customer": "141"}, map[string]string{"productLine": "Cars"},
-		"dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil)
+		"dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil, nil)
 	if p.Params["customer"] != "141" {
 		t.Fatalf("params not carried: %#v", p.Params)
 	}

@@ -64,6 +64,10 @@
   <h3>Defaults for New Discussions</h3>
   <p class="section-desc">Configure the default settings applied when you create a new discussion.</p>
 
+  <div class="settings-header-row">
+    <button class="btn btn-secondary" onclick={resetDefaults}>Reset to System Defaults</button>
+  </div>
+
   <div class="form-card">
     <h4>Provider & Source</h4>
     <div class="form-group">
@@ -136,8 +140,4 @@
       <p class="hint">Show model output character-by-character in real time</p>
     </div>
   </div>
-
-  <button class="btn btn-secondary" onclick={resetDefaults}>
-    Reset to System Defaults
-  </button>
 </div>

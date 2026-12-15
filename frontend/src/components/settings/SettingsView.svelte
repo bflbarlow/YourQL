@@ -47,6 +47,12 @@
       Data Sources
     </button>
     <button
+      class="tab-btn {activeSettingsTab === 'general' ? 'active' : ''}"
+      onclick={() => activeSettingsTab = 'general'}
+    >
+      General
+    </button>
+    <button
       class="tab-btn {activeSettingsTab === 'skills' ? 'active' : ''}"
       onclick={() => activeSettingsTab = 'skills'}
     >
@@ -57,12 +63,6 @@
       onclick={() => activeSettingsTab = 'defaults'}
     >
       Defaults
-    </button>
-    <button
-      class="tab-btn {activeSettingsTab === 'general' ? 'active' : ''}"
-      onclick={() => activeSettingsTab = 'general'}
-    >
-      General
     </button>
     {#if agentLoopEnabled}
       <button
@@ -87,10 +87,6 @@
       <ModelsTab {llmProviders} {onUpdate} />
     {:else if activeSettingsTab === 'databases'}
       <DatabasesTab {dataSources} {onUpdate} />
-    {:else if activeSettingsTab === 'skills'}
-      <SkillsTab {onUpdate} />
-    {:else if activeSettingsTab === 'defaults'}
-      <DefaultsTab {llmProviders} {dataSources} />
     {:else if activeSettingsTab === 'general'}
       <GeneralTab
         {minimalist}
@@ -98,6 +94,10 @@
         onAgentLoopEnabledChange={handleAgentLoopEnabledChange}
         onDbSwitcherEnabledChange={handleDbSwitcherEnabledChange}
       />
+    {:else if activeSettingsTab === 'skills'}
+      <SkillsTab {onUpdate} />
+    {:else if activeSettingsTab === 'defaults'}
+      <DefaultsTab {llmProviders} {dataSources} />
     {:else if activeSettingsTab === 'agentloop'}
       <AgentLoopTab />
     {:else if activeSettingsTab === 'appdb'}

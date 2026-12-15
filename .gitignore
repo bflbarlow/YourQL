@@ -6,3 +6,6 @@ frontend/package.json.md5
 .env
 .DS_Store
 *.bak
+
+# Private business/partner materials — not for the public repo
+documentation/private/

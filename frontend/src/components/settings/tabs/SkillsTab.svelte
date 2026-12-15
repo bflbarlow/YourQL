@@ -61,56 +61,75 @@
     skillEditor = skill ? { ...skill } : { id: null, name: '', markdown_content: '' }
     showSkillEditor = true
   }
+
+  function closeEditor() {
+    showSkillEditor = false
+    skillEditor = null
+  }
 </script>
 
 <div class="settings-section">
-  <h3>Skills</h3>
-  <p class="section-desc">Skills are markdown text blocks added to the system prompt. Use them to give the LLM domain context or behavioral guidance.</p>
+  {#if showSkillEditor && skillEditor}
+    <div class="db-detail-view">
+      <div class="db-detail-header">
+        <button class="btn btn-secondary btn-back" onclick={closeEditor}>
+          ← Back to List
+        </button>
+        <h3>{skillEditor.id ? (skillEditor.name || 'Edit Skill') : 'New Skill'}</h3>
+        {#if skillEditor.id}
+          <span class="badge db-type">SKILL</span>
+        {/if}
+      </div>
 
-  <div class="form-card" style="margin-bottom: var(--space-lg);">
-    <button class="btn btn-primary" onclick={() => openEditor()}>
-      + New Skill
-    </button>
-  </div>
+      <div class="db-detail-content">
+        <div class="db-section">
+          <h4>Skill Info</h4>
+          <div class="form-group">
+            <label for="skill-editor-name">Name <span class="required">*</span></label>
+            <input type="text" id="skill-editor-name" bind:value={skillEditor.name} placeholder="Sales Domain Context" />
+          </div>
+          <div class="form-group" style="margin-top: var(--space-3xl);">
+            <label for="skill-editor-content">Markdown Content</label>
+            <textarea id="skill-editor-content" rows="12" bind:value={skillEditor.markdown_content} placeholder="Revenue is in USD. Fiscal year starts July 1.&#10;Exclude test accounts from all queries."></textarea>
+          </div>
+        </div>
 
-  {#if skills.length === 0}
-    <div style="color: var(--text-tertiary); text-align: center; padding: var(--space-2xl);">
-      No skills configured yet. Create one to add context to your conversations.
+        <div class="form-actions">
+          <button class="btn btn-primary" onclick={handleSaveSkill}>Save</button>
+          <button class="btn btn-secondary" onclick={closeEditor}>Cancel</button>
+        </div>
+      </div>
     </div>
   {:else}
-    {#each skills as skill (skill.id)}
-      <div class="skill-card">
-        <div class="skill-card-main">
-          <div class="skill-card-name">{skill.name}</div>
-          <div class="skill-card-preview">{skill.markdown_content || '(empty content)'}</div>
-        </div>
-        <div class="skill-card-actions">
-          <button onclick={() => openEditor(skill)}>Edit</button>
-          <button class="delete" onclick={() => handleDeleteSkill(skill.id)}>Delete</button>
-          <label class="toggle-switch">
-            <input type="checkbox" checked={skill.is_active} onchange={() => handleToggleSkillActive(skill.id, !skill.is_active)} />
-            <span class="slider"></span>
-          </label>
-        </div>
-      </div>
-    {/each}
+    <h3>Skills</h3>
+    <p class="section-desc">Skills are markdown text blocks added to the system prompt. Use them to give the LLM domain context or behavioral guidance.</p>
+
+    <div class="settings-header-row">
+      <button class="btn btn-primary" onclick={() => openEditor()}>+ New Skill</button>
+    </div>
+
+    <div class="providers-list">
+      <h4>Configured Skills</h4>
+      {#if skills.length === 0}
+        <p class="empty-hint">No skills configured yet. Create one to add context to your conversations.</p>
+      {:else}
+        {#each skills as skill (skill.id)}
+          <div class="skill-card">
+            <div class="skill-card-main">
+              <div class="skill-card-name">{skill.name}</div>
+              <div class="skill-card-preview">{skill.markdown_content || '(empty content)'}</div>
+            </div>
+            <div class="skill-card-actions">
+              <button onclick={() => openEditor(skill)}>Edit</button>
+              <button class="delete" onclick={() => handleDeleteSkill(skill.id)}>Delete</button>
+              <label class="toggle-switch">
+                <input type="checkbox" checked={skill.is_active} onchange={() => handleToggleSkillActive(skill.id, !skill.is_active)} />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+        {/each}
+      {/if}
+    </div>
   {/if}
 </div>
-
-{#if showSkillEditor && skillEditor}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="skill-editor-overlay" role="dialog" aria-modal="true" onclick={() => { showSkillEditor = false; skillEditor = null }} onkeydown={(e) => { if (e.key === 'Escape') { showSkillEditor = false; skillEditor = null } }}>
-    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-    <div class="skill-editor" role="document" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.stopPropagation()}>
-      <h3>{skillEditor.id ? 'Edit Skill' : 'New Skill'}</h3>
-      <label for="skill-editor-name">Name</label>
-      <input type="text" id="skill-editor-name" bind:value={skillEditor.name} placeholder="Sales Domain Context" />
-      <label for="skill-editor-content">Markdown Content</label>
-      <textarea id="skill-editor-content" bind:value={skillEditor.markdown_content} placeholder="Revenue is in USD. Fiscal year starts July 1.&#10;Exclude test accounts from all queries."></textarea>
-      <div class="skill-editor-actions">
-        <button class="btn btn-primary" onclick={handleSaveSkill}>Save</button>
-        <button class="btn btn-secondary" onclick={() => { showSkillEditor = false; skillEditor = null }}>Cancel</button>
-      </div>
-    </div>
-  </div>
-{/if}

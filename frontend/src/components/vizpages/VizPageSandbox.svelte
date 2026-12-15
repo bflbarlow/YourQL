@@ -7,7 +7,7 @@
     payload = null,
     nonce = '',
     height = 400,
-    title = 'Viz Page',
+    title = 'Dashboard',
     onError = null,
     onReady = null,
   } = $props()

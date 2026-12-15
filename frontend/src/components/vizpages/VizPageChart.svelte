@@ -35,13 +35,13 @@
         payload={result.payload}
         nonce={result.nonce}
         {height}
-        title={page?.name || 'Viz Page'}
+        title={page?.name || 'Dashboard'}
         onError={(m) => (frameError = m)}
         onReady={(el) => { frameError = ''; onFrame?.(el) }}
       />
     {/key}
   {:else if loading}
-    <div class="viz-chart-placeholder">Running viz page…</div>
+    <div class="viz-chart-placeholder">Running dashboard…</div>
   {:else}
     <div class="viz-chart-placeholder">
       No chart yet. {page?.last_run_error ? page.last_run_error : 'Refresh to render.'}

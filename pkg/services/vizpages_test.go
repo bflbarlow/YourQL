@@ -229,11 +229,11 @@ func TestBuildVizPageBundleDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := BuildVizPageBundle(vp.ID, false)
+	a, err := BuildVizPageBundle(vp.ID, false, false)
 	if err != nil {
 		t.Fatalf("bundle: %v", err)
 	}
-	b, err := BuildVizPageBundle(vp.ID, false)
+	b, err := BuildVizPageBundle(vp.ID, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,11 +288,11 @@ func TestBuildVizPageBundleDocumentMember(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	withData, err := BuildVizPageBundle(vp.ID, true)
+	withData, err := BuildVizPageBundle(vp.ID, true, false)
 	if err != nil {
 		t.Fatalf("bundle(includeData=true): %v", err)
 	}
-	noData, err := BuildVizPageBundle(vp.ID, false)
+	noData, err := BuildVizPageBundle(vp.ID, false, false)
 	if err != nil {
 		t.Fatalf("bundle(includeData=false): %v", err)
 	}
@@ -346,7 +346,7 @@ func TestBuildVizPageBundleNoRunOmitsDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := BuildVizPageBundle(vp.ID, true) // includeData=true, but no run yet
+	data, err := BuildVizPageBundle(vp.ID, true, false) // includeData=true, but no run yet
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestBuildVizPageBundleStaleRunOmitted(t *testing.T) {
 	if _, err := models.DB.Exec(`UPDATE viz_pages SET bundle_hash = ? WHERE id = ?`, "sha256:stale-after-edit", vp.ID); err != nil {
 		t.Fatal(err)
 	}
-	data, err := BuildVizPageBundle(vp.ID, true)
+	data, err := BuildVizPageBundle(vp.ID, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -641,5 +641,101 @@ func TestHandleToolCallEditArtifact(t *testing.T) {
 	}
 	if !strings.Contains(s.htmlText, "const a = { b: 1 }") {
 		t.Fatalf("edit not applied: %q", s.htmlText)
+	}
+}
+
+// TestBuilderFinalizeNudge covers the finalization-window reminder that stops
+// the builder running out of rounds with an artifact unwritten — the recurring
+// "the YAML manifest has not been written" failure, where a model spends every
+// round extending the HTML and never writes the manifest.
+func TestBuilderFinalizeNudge(t *testing.T) {
+	dsID := setupVizPageTestDB(t)
+
+	// YAML missing: the nudge must demand it and state the remaining rounds.
+	s := &builderState{cfg: VizPageBuilderConfig{DataSourceID: dsID}}
+	s.sqlText = vizPageSQL
+	s.htmlText = vizPageHTML
+	n := s.finalizeNudge(3)
+	if !strings.Contains(n, "write_yaml") {
+		t.Fatalf("nudge should demand write_yaml, got: %q", n)
+	}
+	if !strings.Contains(n, "3") {
+		t.Fatalf("nudge should state the remaining rounds, got: %q", n)
+	}
+
+	// All three present and the HTML complete: nothing to say.
+	s.yamlText = vizPageYAML(dsID)
+	if n := s.finalizeNudge(1); n != "" {
+		t.Fatalf("expected no nudge when the bundle is complete, got: %q", n)
+	}
+
+	// HTML present but only part-written: the nudge must ask to finish it.
+	s.htmlText = "<!DOCTYPE html><html><body><script>var a = 1;</script>"
+	if n := s.finalizeNudge(2); !strings.Contains(n, "finish the HTML") {
+		t.Fatalf("nudge should ask to finish the HTML, got: %q", n)
+	}
+}
+
+// TestVizPagePromptPersists covers the authoring brief stored for display on
+// the Details tab: set on create, preserved by edits that omit it, replaced by
+// edits that supply one, and surfaced by ListVizPages.
+func TestVizPagePromptPersists(t *testing.T) {
+	dsID := setupVizPageTestDB(t)
+	vp, err := CreateVizPage(VizPageInput{
+		YAMLText: vizPageYAML(dsID),
+		SQLText:  vizPageSQL,
+		HTMLText: vizPageHTML,
+		Prompt:   "Build a revenue dashboard by region",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vp.Prompt != "Build a revenue dashboard by region" {
+		t.Fatalf("prompt not stored on create: %q", vp.Prompt)
+	}
+
+	// An edit that carries no prompt (e.g. a chat turn) must not clear it.
+	reloaded, err := UpdateVizPage(vp.ID, VizPageInput{
+		YAMLText: vizPageYAML(dsID),
+		SQLText:  vizPageSQL,
+		HTMLText: vizPageHTML,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Prompt != "Build a revenue dashboard by region" {
+		t.Fatalf("empty update cleared the prompt: %q", reloaded.Prompt)
+	}
+
+	// An edit that supplies a prompt replaces it.
+	reloaded, err = UpdateVizPage(vp.ID, VizPageInput{
+		YAMLText: vizPageYAML(dsID),
+		SQLText:  vizPageSQL,
+		HTMLText: vizPageHTML,
+		Prompt:   "Revised: revenue by region and month",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Prompt != "Revised: revenue by region and month" {
+		t.Fatalf("prompt not replaced on update: %q", reloaded.Prompt)
+	}
+
+	// The list view carries it too (so the Details tab needn't rely on a race).
+	list, err := ListVizPages(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found bool
+	for _, p := range list {
+		if p.ID == vp.ID {
+			found = true
+			if p.Prompt != "Revised: revenue by region and month" {
+				t.Fatalf("list prompt mismatch: %q", p.Prompt)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("created page missing from ListVizPages")
 	}
 }

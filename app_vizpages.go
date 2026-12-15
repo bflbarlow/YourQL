@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
+	"strings"
 	"sync"
 
 	"YourQL/pkg/models"
@@ -133,6 +135,12 @@ func (a *App) ListVizPageRuns(id int64, limit int) ([]*models.VizPageRun, error)
 	return services.ListVizPageRuns(id, limit)
 }
 
+// ListVizPageQueries returns a page's queries as individual files (RBS
+// queries/<name>.sql), for the per-query editor.
+func (a *App) ListVizPageQueries(id int64) ([]services.VizPageQueryFile, error) {
+	return services.ListVizPageQueries(id)
+}
+
 func (a *App) GetLastVizPageResult(id int64) (*vizpages.Payload, error) {
 	return services.GetLastVizPageResult(id)
 }
@@ -161,15 +169,9 @@ func (a *App) SaveVizPageHTML(id int64) string {
 	if err != nil {
 		return err.Error()
 	}
-	name := "viz-page"
-	if vp, err := services.GetVizPage(id); err == nil {
-		if s := sanitizeFilename(vp.Name); s != "" {
-			name = s
-		}
-	}
 	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		DefaultFilename: name + ".html",
-		Title:           "Export Viz Page as single-file HTML",
+		DefaultFilename: vizPageBaseName(id) + ".html",
+		Title:           "Export Dashboard as single-file HTML",
 		Filters: []runtime.FileFilter{
 			{DisplayName: "HTML Files (*.html)", Pattern: "*.html"},
 		},
@@ -186,6 +188,174 @@ func (a *App) SaveVizPageHTML(id int64) string {
 	return ""
 }
 
+// SaveVizPageBundle opens a native save dialog and writes the deterministic zip
+// bundle: the three artifacts, the machine-readable manifest, the resolved
+// library assets, and — when includeData is set — the last run's data and the
+// pre-assembled document. Returns "" on success or user-cancel, or an error
+// message string.
+//
+// Like SaveVizPageHTML, this goes through the Go side because a programmatic
+// blob download (an <a download> click on a Blob URL) is ignored by the Wails
+// WKWebView, so the file would otherwise never land on disk.
+func (a *App) SaveVizPageBundle(id int64, includeData bool) string {
+	raw, err := services.BuildVizPageBundle(id, includeData, false)
+	if err != nil {
+		return err.Error()
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: vizPageBaseName(id) + "-bundle.zip",
+		Title:           "Export Dashboard bundle",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Zip Archive (*.zip)", Pattern: "*.zip"},
+		},
+	})
+	if err != nil {
+		return err.Error()
+	}
+	if path == "" {
+		return "" // user cancelled
+	}
+	if err := writeFileBytes(path, raw); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// vizPageBaseName returns a filesystem-safe base name for a page's exports.
+func vizPageBaseName(id int64) string {
+	name := "viz-page"
+	if vp, err := services.GetVizPage(id); err == nil {
+		if s := sanitizeFilename(vp.Name); s != "" {
+			name = s
+		}
+	}
+	return name
+}
+
+// SaveVizPageMarkdown opens a native save dialog and writes the Markdown export.
+// Returns "" on success or user-cancel, or an error message string.
+//
+// Like SaveVizPageHTML, this goes through the Go side because a programmatic
+// blob download (an <a download> click) is ignored by the Wails WKWebView.
+func (a *App) SaveVizPageMarkdown(id int64) string {
+	doc, err := services.ExportVizPageMarkdown(id)
+	if err != nil {
+		return err.Error()
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: vizPageBaseName(id) + ".md",
+		Title:           "Export Dashboard as Markdown",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Markdown Files (*.md)", Pattern: "*.md"},
+		},
+	})
+	if err != nil {
+		return err.Error()
+	}
+	if path == "" {
+		return "" // user cancelled
+	}
+	if err := writeFile(path, doc); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// SaveVizPageCSV opens a native save dialog and writes the CSV export: a single
+// <name>.csv when the page has one query, or a <name>-csv.zip of one .csv per
+// query when it has several. Returns "" on success or user-cancel, or an error
+// message string.
+func (a *App) SaveVizPageCSV(id int64) string {
+	csvs, err := services.ExportVizPageCSV(id)
+	if err != nil {
+		return err.Error()
+	}
+	if len(csvs) == 0 {
+		return "no data to export — run the page first"
+	}
+	base := vizPageBaseName(id)
+	if len(csvs) == 1 {
+		var content string
+		for _, c := range csvs {
+			content = c
+		}
+		path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+			DefaultFilename: base + ".csv",
+			Title:           "Export Dashboard as CSV",
+			Filters: []runtime.FileFilter{
+				{DisplayName: "CSV Files (*.csv)", Pattern: "*.csv"},
+			},
+		})
+		if err != nil {
+			return err.Error()
+		}
+		if path == "" {
+			return "" // user cancelled
+		}
+		if err := writeFile(path, content); err != nil {
+			return err.Error()
+		}
+		return ""
+	}
+	raw, err := services.BuildVizPageCSVZip(id)
+	if err != nil {
+		return err.Error()
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: base + "-csv.zip",
+		Title:           "Export Dashboard CSVs",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Zip Archive (*.zip)", Pattern: "*.zip"},
+		},
+	})
+	if err != nil {
+		return err.Error()
+	}
+	if path == "" {
+		return "" // user cancelled
+	}
+	if err := writeFileBytes(path, raw); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// SaveVizPagePNG opens a native save dialog and writes a captured PNG (passed
+// as a data URL from the frontend). Returns "" on success or user-cancel, or an
+// error message string.
+func (a *App) SaveVizPagePNG(id int64, dataURL string) string {
+	raw, err := decodePNGDataURL(dataURL)
+	if err != nil {
+		return err.Error()
+	}
+	path, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		DefaultFilename: vizPageBaseName(id) + ".png",
+		Title:           "Export Dashboard as PNG",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "PNG Image (*.png)", Pattern: "*.png"},
+		},
+	})
+	if err != nil {
+		return err.Error()
+	}
+	if path == "" {
+		return "" // user cancelled
+	}
+	if err := writeFileBytes(path, raw); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// decodePNGDataURL decodes a "data:image/png;base64,..." URL to raw bytes.
+func decodePNGDataURL(dataURL string) ([]byte, error) {
+	const prefix = "data:image/png;base64,"
+	if !strings.HasPrefix(dataURL, prefix) {
+		return nil, fmt.Errorf("unexpected image data (expected a PNG data URL)")
+	}
+	return base64.StdEncoding.DecodeString(strings.TrimPrefix(dataURL, prefix))
+}
+
 func (a *App) ExportVizPageMarkdown(id int64) (string, error) {
 	return services.ExportVizPageMarkdown(id)
 }
@@ -196,7 +366,7 @@ func (a *App) ExportVizPageCSV(id int64) (map[string]string, error) {
 
 // ExportVizPageBundle returns a base64-encoded deterministic zip bundle.
 func (a *App) ExportVizPageBundle(id int64, includeData bool) (string, error) {
-	raw, err := services.BuildVizPageBundle(id, includeData)
+	raw, err := services.BuildVizPageBundle(id, includeData, false)
 	if err != nil {
 		return "", err
 	}

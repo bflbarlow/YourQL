@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -90,7 +91,7 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 	if provider == nil {
 		return nil, fmt.Errorf("no LLM provider configured")
 	}
-	client, err := NewLLMClient(withBuilderTokenBudget(provider))
+	client, err := builderClient(provider, "")
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +100,11 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 	schema, _ := GetDataSchema(conn)
 	schemaText := formatSchemaCompact(schema, conn)
 
-	state := &builderState{cfg: cfg}
+	state := &builderState{
+		cfg:            cfg,
+		connectionName: connectionKey(conn.Name),
+		dialect:        vizpages.DialectForDataSource(conn.Type),
+	}
 	if cfg.VizPageID > 0 {
 		// Chat/edit target: save_vizpage updates this page rather than creating
 		// a new one.
@@ -124,6 +129,7 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 
 	system := vizpages.BuilderSystemPrompt(refs) + "\n\n" + schemaText
 	user := vizpages.BuilderUserPrompt(cfg.Prompt, cfg.Description, conn.Name, schemaText, state.currentBundle())
+	user += connectionPromptBlock(state.connectionName, state.dialect)
 	if currentErrs.HasErrors() {
 		user += "\n\nIMPORTANT — the page you are editing currently FAILS validation. You MUST fix every problem below by calling the matching write_* tool with a corrected full artifact (do not paste artifacts in your reply):\n" + vizpages.FormatValidationErrors(currentErrs)
 	}
@@ -150,15 +156,68 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 		maxIter = 16
 	}
 
+	// Split the round budget: maxIter authoring rounds, then a short
+	// finalization window. A model that keeps calling tools — most often
+	// extending a large HTML document with edit_artifact — can otherwise spend
+	// every round and stop with an artifact still unwritten (usually the YAML
+	// manifest), failing the build with "the YAML manifest has not been
+	// written". In the window we inject a budget warning before each round so
+	// the model writes what is missing instead of polishing what already exists.
+	const finalizeRounds = 4
+	totalRounds := maxIter + finalizeRounds
+
+	// A stalled stream (the provider stopped sending bytes for the idle
+	// timeout) is retryable: the round committed no output, so it can be
+	// re-run. Bound the retries so a permanently-silent provider still fails
+	// with a clear message instead of looping forever.
+	const maxStalledRounds = 2
+
 	result := &VizPageBuilderResult{}
-	for i := 0; i < maxIter; i++ {
+
+	// Reasoning-starvation guard: some reasoning models (e.g. GLM via
+	// OpenRouter) count hidden reasoning tokens against max_tokens and can
+	// spend the entire budget on thinking, returning finish_reason=length with
+	// no content and no tool call. After the first such round we retry once with
+	// reasoning disabled; if it happens again we fail fast instead of burning
+	// every round (and many minutes) on identical failures.
+	starvedRounds := 0
+	reasoningEscalated := false
+	stalledRounds := 0
+
+	for i := 0; i < totalRounds; i++ {
 		if ctx.Err() != nil {
 			return result, ctx.Err()
+		}
+		if i >= maxIter {
+			if n := state.finalizeNudge(totalRounds - i); n != "" && (len(messages) == 0 || messages[len(messages)-1].Content != n) {
+				messages = append(messages, engine.ChatMessage{Role: "user", Content: n})
+				emit(VizPageBuilderEvent{Type: "phase", Phase: "nudge", Message: state.statusSummary()})
+			}
 		}
 		emit(VizPageBuilderEvent{Type: "phase", Phase: "thinking", Message: fmt.Sprintf("Round %d", i+1)})
 		msg, reqJSON, respJSON, err := callBuilderLLM(ctx, client, messages, tools, emit)
 		if err != nil {
 			DiagnosticLog(DiagCategoryVizPage, "llm_error", fmt.Sprintf("Round %d", i+1), reqJSON+"\n\n"+respJSON, 0, err.Error(), 0)
+			// A stalled stream is retryable: the round produced no committed
+			// output. On the first stall we also disable hidden reasoning
+			// (copy-on-write) if it was on, since an unbounded reasoning pause
+			// is one cause of the silence. This replaces the old behaviour of
+			// aborting the entire build on the client's absolute timeout.
+			if errors.Is(err, ErrStreamStalled) && ctx.Err() == nil && stalledRounds < maxStalledRounds {
+				stalledRounds++
+				if !reasoningEscalated {
+					reasoningEscalated = true
+					if nc, cerr := builderClient(provider, "none"); cerr == nil {
+						client = nc
+					}
+					emit(VizPageBuilderEvent{Type: "phase", Phase: "reasoning", Message: "Model stream stalled — retrying with reasoning disabled"})
+				} else {
+					emit(VizPageBuilderEvent{Type: "phase", Phase: "retry", Message: "Model stream stalled — retrying the round"})
+				}
+				DiagnosticLog(DiagCategoryVizPage, "stream_stalled", fmt.Sprintf("Round %d", i+1), "", 0, "retrying stalled round", 0)
+				i-- // redo this round
+				continue
+			}
 			emit(VizPageBuilderEvent{Type: "error", Message: err.Error()})
 			return result, err
 		}
@@ -170,6 +229,25 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 				result.Summary = msg.Content
 			}
 			truncated := msg != nil && msg.FinishReason == "length"
+			reasoningStarved := isReasoningStarved(msg)
+			if reasoningStarved {
+				starvedRounds++
+				if !reasoningEscalated && starvedRounds == 1 {
+					reasoningEscalated = true
+					if nc, cerr := builderClient(provider, "none"); cerr == nil {
+						client = nc
+					}
+					emit(VizPageBuilderEvent{Type: "phase", Phase: "reasoning", Message: "Model spent its output on hidden reasoning — retrying with reasoning disabled"})
+					DiagnosticLog(DiagCategoryVizPage, "reasoning_starved", fmt.Sprintf("Round %d", i+1), "", 0, "escalating: reasoning disabled for retry", 0)
+				} else if starvedRounds >= 2 {
+					serr := fmt.Errorf("model %q is spending its entire output budget on hidden reasoning and produced no tool call across %d consecutive rounds. Lower its Reasoning effort in Settings → Model Configurations, raise Max Tokens, or choose a different model", providerModelName(provider), starvedRounds)
+					DiagnosticLog(DiagCategoryVizPage, "reasoning_starved", fmt.Sprintf("Round %d", i+1), "", 0, serr.Error(), 0)
+					emit(VizPageBuilderEvent{Type: "error", Message: serr.Error()})
+					return result, serr
+				}
+			} else {
+				starvedRounds = 0
+			}
 			// Some models print the artifact in their reply text instead of passing
 			// it as a tool argument. Recover any fenced blocks so the build can move
 			// forward rather than looping forever on the same missing artifact.
@@ -196,6 +274,8 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 				}
 				if strings.TrimSpace(nudgeMsg) == "" {
 					switch {
+					case reasoningStarved:
+						nudgeMsg = "You produced no tool call and no visible text — your entire output budget was consumed by hidden reasoning. Stop deliberating and call the next tool now (for example query_database or write_html) with a short, direct call."
 					case truncated:
 						nudgeMsg = "Your reply was cut off because it hit the model's maximum output tokens (finish_reason=length), so no tool call was made and nothing was saved. Do NOT paste the HTML or any artifact into your reply text — it is too large for one message and it will not be saved. Instead call the write_* tool: first write_html with append=false for the first ~3000 characters, then write_html with append=true for each following ~3000-character chunk until the whole document is written (do the same for sql/yaml if needed), then call preview_vizpage."
 					case noop:
@@ -436,6 +516,47 @@ type builderState struct {
 	// are not supported in the manifest (they belong in the HTML), so the loop
 	// nudges the model once to remove it.
 	declaredFilters bool
+
+	// connectionName and dialect are the host-resolved logical connection and
+	// SQL dialect for the selected data source (RBS §8.9). Repair injects them
+	// so the exported bundle names its connection instead of an integer id.
+	connectionName string
+	dialect        string
+
+	// queryFiles holds the per-query files authored with write_query (name →
+	// SQL), in call order. When non-empty, sqlText is rendered from it. A
+	// write_sql or edit_artifact on the SQL resets it so the two authoring
+	// paths never disagree.
+	queryFiles map[string]string
+	queryOrder []string
+}
+
+// renderQueryFiles rebuilds the canonical sql_text (marker form) from the
+// per-query files authored with write_query.
+func (s *builderState) renderQueryFiles() string {
+	qs := make([]vizpages.Query, 0, len(s.queryOrder))
+	for _, name := range s.queryOrder {
+		qs = append(qs, vizpages.Query{Name: name, SQL: s.queryFiles[name]})
+	}
+	return vizpages.MarshalSQL(qs)
+}
+
+// seedQueryFiles lazily loads the current sql_text into the per-query map so a
+// write_query after a write_sql preserves the queries already written.
+func (s *builderState) seedQueryFiles() {
+	if s.queryFiles != nil {
+		return
+	}
+	s.queryFiles = map[string]string{}
+	s.queryOrder = nil
+	if parsed, err := vizpages.ParseSQL(s.sqlText, nil); err == nil {
+		for _, q := range parsed {
+			if _, ok := s.queryFiles[q.Name]; !ok {
+				s.queryOrder = append(s.queryOrder, q.Name)
+			}
+			s.queryFiles[q.Name] = q.SQL
+		}
+	}
 }
 
 func (s *builderState) currentBundle() *vizpages.Bundle {
@@ -470,6 +591,27 @@ func withBuilderTokenBudget(provider *models.LLMProvider) *models.LLMProvider {
 		cp.MaxTokens = &budget
 	}
 	return &cp
+}
+
+// isReasoningStarved reports whether a builder round was killed by the output
+// limit before it could emit any content or tool call — the signature of a
+// reasoning model spending its whole budget on hidden thinking.
+func isReasoningStarved(msg *engine.ChatMessage) bool {
+	return msg != nil && msg.FinishReason == "length" && strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) == 0
+}
+
+// builderClient builds the builder's LLM client. It raises the output-token
+// budget (vizPageBuilderMinTokens) and, when reasoningOverride is non-empty,
+// forces that reasoning effort regardless of the provider's own setting. The
+// provider is never mutated. reasoningOverride is used by the builder's
+// reasoning-starvation recovery (see BuildVizPage).
+func builderClient(provider *models.LLMProvider, reasoningOverride string) (LLMClient, error) {
+	cp := withBuilderTokenBudget(provider)
+	if reasoningOverride != "" {
+		r := reasoningOverride
+		cp.ReasoningEffort = &r
+	}
+	return NewLLMClient(cp)
 }
 
 func (s *builderState) handleToolCall(call engine.ToolCall, conn *models.DataSource, emit func(VizPageBuilderEvent)) (string, bool) {
@@ -523,7 +665,34 @@ func (s *builderState) handleToolCall(call engine.ToolCall, conn *models.DataSou
 		}
 		return engine.FormatToolResult(res), false
 
+	case vizpages.ToolWriteQuery:
+		name := strings.TrimSpace(getStr("name"))
+		sql := strings.TrimSpace(getStr("sql"))
+		if name == "" || sql == "" {
+			return "rejected: name and sql are required", false
+		}
+		if !vizpages.IsValidQueryName(name) {
+			return "rejected: invalid query name " + name + " (letters, digits, underscore; not starting with a digit)", false
+		}
+		if err := engine.ValidateReadOnlySQL(sql); err != nil {
+			return "rejected: query " + name + ": " + err.Error(), false
+		}
+		s.seedQueryFiles()
+		if _, exists := s.queryFiles[name]; !exists {
+			s.queryOrder = append(s.queryOrder, name)
+		}
+		s.queryFiles[name] = sql
+		s.sqlText = s.renderQueryFiles()
+		s.wroteSQL = true
+		s.mutated = true
+		emit(VizPageBuilderEvent{Type: "artifact", Artifact: "sql"})
+		return fmt.Sprintf("ok: wrote query %q (%d queries so far)", name, len(s.queryOrder)), false
+
 	case vizpages.ToolWriteSQL:
+		// write_sql replaces the whole SQL artifact; drop any per-query files so
+		// the two authoring paths never disagree.
+		s.queryFiles = nil
+		s.queryOrder = nil
 		sql := getStr("sql")
 		if sql == "" {
 			return "rejected: sql is required", false
@@ -644,8 +813,11 @@ func (s *builderState) handleToolCall(call engine.ToolCall, conn *models.DataSou
 		var vp *models.VizPage
 		var err error
 		if s.savedID > 0 {
+			// Editing an existing page (e.g. via chat): keep the original
+			// authoring brief; the chat message is not the page's prompt.
 			vp, err = UpdateVizPage(s.savedID, input)
 		} else {
+			input.Prompt = s.cfg.Prompt
 			vp, err = CreateVizPage(input)
 		}
 		if err != nil {
@@ -655,7 +827,7 @@ func (s *builderState) handleToolCall(call engine.ToolCall, conn *models.DataSou
 		if name != "" {
 			_, _ = models.DB.Exec("UPDATE viz_pages SET name = ? WHERE id = ?", name, vp.ID)
 		}
-		return fmt.Sprintf("saved: viz page id %d", vp.ID), false
+		return fmt.Sprintf("saved: dashboard id %d", vp.ID), false
 
 	case vizpages.ToolFinishVizPage:
 		s.summary = getStr("summary")
@@ -716,6 +888,8 @@ func (s *builderState) handleEditArtifact(getStr func(string) string, emit func(
 			}
 		}
 		s.sqlText = updated
+		s.queryFiles = nil
+		s.queryOrder = nil
 	case "html":
 		if htmlComplete(updated) {
 			if err := vizpages.ValidateHTMLScripts(updated); err != nil {
@@ -813,6 +987,32 @@ func (s *builderState) nudge() string {
 		". Call each missing tool now (for example write_html with the full HTML in the `html` argument), then call preview_vizpage, then finish_vizpage."
 }
 
+// finalizeNudge returns the budget warning injected before each round of the
+// finalization window while an artifact is still missing or the HTML is only
+// part-written. Unlike nudge(), it is framed as a warning about the shrinking
+// budget rather than a hard stop, so a model that is mid-way through a large
+// document finishes it and then writes whatever else is outstanding. It
+// returns "" once the bundle is ready to finalize.
+func (s *builderState) finalizeNudge(remaining int) string {
+	var missing []string
+	if strings.TrimSpace(s.yamlText) == "" {
+		missing = append(missing, "write_yaml (the YAML manifest)")
+	}
+	if strings.TrimSpace(s.sqlText) == "" {
+		missing = append(missing, "write_sql (the read-only SQL)")
+	}
+	switch {
+	case strings.TrimSpace(s.htmlText) == "":
+		missing = append(missing, "write_html (the single HTML file)")
+	case !htmlComplete(s.htmlText):
+		missing = append(missing, "finish the HTML document — it does not end with </html> yet (continue it with write_html append=true)")
+	}
+	if len(missing) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("You have %d model round(s) left before the build budget runs out. Stop exploring and make sure every artifact is written before then; still outstanding: %s. If a large document is only part-written, continue it with append=true. The build cannot be saved until all three artifacts exist and validate.", remaining, strings.Join(missing, "; "))
+}
+
 // ingestFromContent recovers artifacts the model printed in its reply instead
 // of passing them as tool arguments. It only fills artifacts that are still
 // empty, so a real tool call always wins.
@@ -849,6 +1049,8 @@ func (s *builderState) normalize(emit func(VizPageBuilderEvent)) {
 	}
 	notes := vizpages.Repair(b, vizpages.RepairOptions{
 		DataSourceID:     s.cfg.DataSourceID,
+		ConnectionName:   s.connectionName,
+		Dialect:          s.dialect,
 		AllowedLibraries: VizPageRegistryVersions(),
 	})
 	s.yamlText = b.YAMLText

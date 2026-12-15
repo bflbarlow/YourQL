@@ -91,6 +91,24 @@ func ParseSQL(sqlText string, m *Manifest) ([]Query, error) {
 	return queries, nil
 }
 
+// MarshalSQL renders a query list back to the canonical marker form. It is the
+// inverse of ParseSQL and keeps the derived sql_text cache identical to the
+// per-query files a bundle exports (queries/<name>.sql). Order is preserved.
+func MarshalSQL(queries []Query) string {
+	var sb strings.Builder
+	for i, q := range queries {
+		if i > 0 {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString("-- yourql:query ")
+		sb.WriteString(q.Name)
+		sb.WriteByte('\n')
+		sb.WriteString(strings.TrimRight(q.SQL, "; \t\r\n"))
+		sb.WriteByte('\n')
+	}
+	return sb.String()
+}
+
 // onlyWhitespaceOrComments reports whether s contains nothing but whitespace,
 // line comments, and block comments.
 func onlyWhitespaceOrComments(s string) bool {

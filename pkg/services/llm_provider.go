@@ -13,7 +13,7 @@ import (
 	"YourQL/pkg/models"
 )
 
-func CreateLLMProvider(name, provider, model, baseURL, apiKey string, isDefault bool, configJSON string, maxTokens *int) (*models.LLMProvider, error) {
+func CreateLLMProvider(name, provider, model, baseURL, apiKey string, isDefault bool, configJSON string, maxTokens *int, reasoningEffort *string) (*models.LLMProvider, error) {
 	now := time.Now().UTC()
 	isActive := true
 
@@ -31,9 +31,14 @@ func CreateLLMProvider(name, provider, model, baseURL, apiKey string, isDefault 
 		maxTokensArg = 2000
 	}
 
+	var reasoningArg interface{}
+	if reasoningEffort != nil && *reasoningEffort != "" {
+		reasoningArg = *reasoningEffort
+	}
+
 	result, err := models.DB.Exec(
-		"INSERT INTO llm_providers (name, provider, model, base_url, api_key, is_default, is_active, config, max_tokens, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		name, provider, model, baseURL, apiKey, isDefault, isActive, configArg, maxTokensArg, now, now,
+		"INSERT INTO llm_providers (name, provider, model, base_url, api_key, is_default, is_active, config, max_tokens, reasoning_effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		name, provider, model, baseURL, apiKey, isDefault, isActive, configArg, maxTokensArg, reasoningArg, now, now,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create LLM provider: %w", err)
@@ -66,15 +71,15 @@ func CreateLLMProvider(name, provider, model, baseURL, apiKey string, isDefault 
 
 func GetLLMProviderByID(id uint) (*models.LLMProvider, error) {
 	var p models.LLMProvider
-	var modelNull, baseURLNull, apiKeyNull sql.NullString
+	var modelNull, baseURLNull, apiKeyNull, reasoningEffortNull sql.NullString
 	var maxTokensNull, modelMaxTokensNull, contextWindowNull sql.NullInt64
 	var configNull []byte
 	err := models.DB.QueryRow(
-		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, max_tokens, model_max_tokens, context_window, config, created_at, updated_at FROM llm_providers WHERE id = ? LIMIT 1",
+		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, max_tokens, model_max_tokens, context_window, config, reasoning_effort, created_at, updated_at FROM llm_providers WHERE id = ? LIMIT 1",
 		id,
 	).Scan(
 		&p.ID, &p.Name, &p.Provider, &modelNull, &baseURLNull, &apiKeyNull,
-		&p.IsDefault, &p.IsActive, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &p.CreatedAt, &p.UpdatedAt,
+		&p.IsDefault, &p.IsActive, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, errors.New("LLM provider not found")
@@ -107,12 +112,16 @@ func GetLLMProviderByID(id uint) (*models.LLMProvider, error) {
 		v := int(contextWindowNull.Int64)
 		p.ContextWindow = &v
 	}
+	if reasoningEffortNull.Valid {
+		s := reasoningEffortNull.String
+		p.ReasoningEffort = &s
+	}
 	return &p, nil
 }
 
 func ListLLMProvidersByWorkspace() ([]*models.LLMProvider, error) {
 	rows, err := models.DB.Query(
-		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, max_tokens, model_max_tokens, context_window, config, created_at, updated_at FROM llm_providers ORDER BY is_default DESC, created_at DESC",
+		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, max_tokens, model_max_tokens, context_window, config, reasoning_effort, created_at, updated_at FROM llm_providers ORDER BY is_default DESC, created_at DESC",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list LLM providers: %w", err)
@@ -122,12 +131,12 @@ func ListLLMProvidersByWorkspace() ([]*models.LLMProvider, error) {
 	providers := make([]*models.LLMProvider, 0)
 	for rows.Next() {
 		var p models.LLMProvider
-		var modelNull, baseURLNull, apiKeyNull sql.NullString
+		var modelNull, baseURLNull, apiKeyNull, reasoningEffortNull sql.NullString
 		var maxTokensNull, modelMaxTokensNull, contextWindowNull sql.NullInt64
 		var configNull []byte
 		err := rows.Scan(
 			&p.ID, &p.Name, &p.Provider, &modelNull, &baseURLNull, &apiKeyNull,
-			&p.IsDefault, &p.IsActive, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &p.CreatedAt, &p.UpdatedAt,
+			&p.IsDefault, &p.IsActive, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
 		)
 		if err != nil {
 			continue
@@ -157,12 +166,16 @@ func ListLLMProvidersByWorkspace() ([]*models.LLMProvider, error) {
 			v := int(contextWindowNull.Int64)
 			p.ContextWindow = &v
 		}
+		if reasoningEffortNull.Valid {
+			s := reasoningEffortNull.String
+			p.ReasoningEffort = &s
+		}
 		providers = append(providers, &p)
 	}
 	return providers, nil
 }
 
-func UpdateLLMProvider(id uint, name *string, model *string, baseURL *string, apiKey *string, configJSON *string, maxTokens *int) (*models.LLMProvider, error) {
+func UpdateLLMProvider(id uint, name *string, model *string, baseURL *string, apiKey *string, configJSON *string, maxTokens *int, reasoningEffort *string) (*models.LLMProvider, error) {
 	p, err := GetLLMProviderByID(id)
 	if err != nil {
 		return nil, err
@@ -198,6 +211,14 @@ func UpdateLLMProvider(id uint, name *string, model *string, baseURL *string, ap
 	if maxTokens != nil {
 		updates = append(updates, "max_tokens = ?")
 		args = append(args, *maxTokens)
+	}
+	if reasoningEffort != nil {
+		updates = append(updates, "reasoning_effort = ?")
+		if *reasoningEffort == "" {
+			args = append(args, nil)
+		} else {
+			args = append(args, *reasoningEffort)
+		}
 	}
 
 	if len(updates) == 0 {
@@ -271,13 +292,13 @@ func SetDefaultLLMProvider(providerID uint) error {
 
 func GetDefaultLLMProvider() (*models.LLMProvider, error) {
 	var p models.LLMProvider
-	var modelNull, baseURLNull, apiKeyNull sql.NullString
+	var modelNull, baseURLNull, apiKeyNull, reasoningEffortNull sql.NullString
 	var configNull []byte
 	err := models.DB.QueryRow(
-		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, config, created_at, updated_at FROM llm_providers WHERE is_default = 1 LIMIT 1",
+		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, config, reasoning_effort, created_at, updated_at FROM llm_providers WHERE is_default = 1 LIMIT 1",
 	).Scan(
 		&p.ID, &p.Name, &p.Provider, &modelNull, &baseURLNull, &apiKeyNull,
-		&p.IsDefault, &p.IsActive, &configNull, &p.CreatedAt, &p.UpdatedAt,
+		&p.IsDefault, &p.IsActive, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -297,6 +318,10 @@ func GetDefaultLLMProvider() (*models.LLMProvider, error) {
 	if len(configNull) > 0 {
 		s := string(configNull)
 		p.Config = &s
+	}
+	if reasoningEffortNull.Valid {
+		s := reasoningEffortNull.String
+		p.ReasoningEffort = &s
 	}
 	return &p, nil
 }

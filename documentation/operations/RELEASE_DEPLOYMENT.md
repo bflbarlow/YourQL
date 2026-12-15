@@ -1,9 +1,9 @@
 # YourQL — Release & Deployment Guide
 
-> **Version:** 0.4.7  
-> **Last updated:** 2026-08-25
+> **Version:** 0.4.8  
+> **Last updated:** 2026-12-13
 
-> **Note (v0.4.7):** Per `AGENT_READ_FIRST.md` §3.8, `main.go`'s default
+> **Note (v0.4.8):** Per `AGENT_READ_FIRST.md` §3.8, `main.go`'s default
 > remains `"dev"` — never hardcode a real version there. The shipped version
 > comes exclusively from the ldflags injection of the git tag.
 

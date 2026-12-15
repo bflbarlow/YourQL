@@ -112,6 +112,23 @@ h3 {
   border-color: var(--color-accent);
 }
 
+.form-group textarea {
+  padding: var(--space-lg) var(--space-xl);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font-size: var(--font-md);
+  font-family: inherit;
+  resize: vertical;
+  min-height: 120px;
+}
+
+.form-group textarea:focus {
+  outline: none;
+  border-color: var(--color-accent);
+}
+
 .form-actions {
   display: flex;
   gap: var(--space-lg);
@@ -145,9 +162,11 @@ h3 {
   transition: all 0.2s ease;
 }
 
-.providers-list-header {
+.settings-header-row {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: var(--space-md);
   margin-bottom: var(--space-4xl);
 }
 
@@ -939,9 +958,7 @@ h3 {
 
 /* DB Tab Layout */
 .db-tab-content {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4xl);
+  display: block;
 }
 
 /* DB List View */

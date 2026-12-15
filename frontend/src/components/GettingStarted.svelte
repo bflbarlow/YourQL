@@ -1,0 +1,140 @@
+<script>
+  import { onDestroy } from 'svelte'
+  import { onThemeChange } from '../lib/theme.js'
+
+  // Full-screen Getting Started landing page.
+  //
+  // Shown the very first time the app is opened (tracked by the app_settings
+  // key "getting_started_seen"), and on *every* launch when the
+  // YOURQL_SHOW_GETTING_STARTED environment variable is set — see .env.
+  //
+  // The animated walkthrough is the marketing site's self-contained player,
+  // bundled under frontend/public/getting-started/ and embedded in an iframe
+  // so its styles never leak into the app UI. The iframe is driven in the
+  // app's *current* theme (light/dark), not the OS preference.
+  export let onDone = () => {}
+
+  // Resolve the app's live theme from the root element (set by lib/theme.js).
+  function readAppTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light'
+  }
+
+  let theme = readAppTheme()
+  let frame
+
+  // Force the iframe's document to the app theme. Same-origin, so this is
+  // safe; it also covers live theme switches made while the page is open.
+  function applyFrameTheme() {
+    try {
+      const doc = frame && frame.contentDocument
+      if (doc && doc.documentElement) {
+        doc.documentElement.setAttribute('data-theme', theme)
+      }
+    } catch {
+      // Cross-origin shouldn't happen here; ignore if it ever does.
+    }
+  }
+
+  // Initial theme is baked into the URL so there's no flash before onload.
+  const initialSrc = `./getting-started/index.html?theme=${theme}`
+
+  const unsubscribeTheme = onThemeChange((resolved) => {
+    theme = resolved === 'dark' ? 'dark' : 'light'
+    applyFrameTheme()
+  })
+  onDestroy(unsubscribeTheme)
+
+  function onKeydown(e) {
+    if (e.key === 'Escape') onDone()
+  }
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="gs" role="dialog" aria-modal="true" aria-label="Getting started with YourQL">
+  <header class="gs-top">
+    <div class="gs-brand">Your<span>QL</span></div>
+    <div class="gs-titles">
+      <h1>Ask your database anything</h1>
+    </div>
+  </header>
+
+  <div class="gs-body">
+    <iframe
+      class="gs-frame"
+      bind:this={frame}
+      src={initialSrc}
+      title="YourQL walkthrough"
+      onload={applyFrameTheme}
+    ></iframe>
+  </div>
+
+  <footer class="gs-bottom">
+    <button class="gs-cta" type="button" onclick={onDone}>Get started</button>
+  </footer>
+</div>
+
+<style>
+  .gs {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-primary);
+    color: var(--text-primary);
+  }
+
+  .gs-top {
+    display: flex;
+    align-items: center;
+    gap: var(--space-5xl, 1.5rem);
+    padding: var(--space-5xl, 1.5rem) var(--space-7xl, 2.5rem);
+    border-bottom: 1px solid var(--border-primary);
+  }
+  .gs-brand {
+    font-size: var(--text-h2, 1.5rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .gs-brand span { color: var(--color-accent); }
+  .gs-titles { flex: 1; min-width: 0; }
+  .gs-titles h1 {
+    margin: 0;
+    font-size: var(--text-title, 1.25rem);
+    font-weight: 600;
+  }
+  .gs-body {
+    flex: 1;
+    min-height: 0;
+    background: var(--bg-secondary);
+  }
+  .gs-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: none;
+    background: var(--bg-primary);
+  }
+
+  .gs-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-5xl, 1.5rem);
+    padding: var(--space-4xl, 1.25rem) var(--space-7xl, 2.5rem);
+    border-top: 1px solid var(--border-primary);
+  }
+  .gs-cta {
+    background: var(--color-accent);
+    color: #fff;
+    border: none;
+    padding: var(--space-xl, 0.75rem) var(--space-6xl, 1.875rem);
+    border-radius: var(--radius-md);
+    font-size: var(--text-body, 0.95rem);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .gs-cta:hover { background: var(--color-accent-hover); }
+</style>

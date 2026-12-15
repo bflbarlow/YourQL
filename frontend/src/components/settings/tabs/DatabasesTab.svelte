@@ -827,17 +827,22 @@
         </div>
       </div>
     {:else}
-      <div class="db-list-view">
-        <div class="safety-hint">The models you configure will have access to the databases you configure.</div>
-        <h4>Configured Connections</h4>
+      <h3>Data Sources</h3>
+      <p class="section-desc">Configure the databases and files YourQL can query.</p>
+      <div class="safety-hint">The models you configure will have access to the databases you configure.</div>
+
+      <div class="settings-header-row">
         <button class="btn btn-primary" onclick={openNewConnection}>+ Add Connection</button>
+      </div>
 
-        {#if dbStatus}
-          <div class="status-message {dbStatus.startsWith('Error') ? 'error' : 'success'}">
-            {dbStatus}
-          </div>
-        {/if}
+      {#if dbStatus}
+        <div class="status-message {dbStatus.startsWith('Error') ? 'error' : 'success'}">
+          {dbStatus}
+        </div>
+      {/if}
 
+      <div class="providers-list">
+        <h4>Configured Connections</h4>
         {#if dataSources.length === 0}
           <p class="empty-hint">No data sources configured</p>
         {:else}

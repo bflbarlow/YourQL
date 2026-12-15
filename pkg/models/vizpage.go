@@ -10,6 +10,7 @@ type VizPage struct {
 	ID                     int64      `json:"id"`
 	Name                   string     `json:"name"`
 	Description            string     `json:"description"`
+	Prompt                 string     `json:"prompt,omitempty"`
 	DataSourceID           int64      `json:"data_source_id"`
 	YAMLText               string     `json:"yaml_text"`
 	SQLText                string     `json:"sql_text"`

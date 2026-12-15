@@ -10,6 +10,241 @@ This log uses the template defined in `AGENT_READ_FIRST.md` §4.4.
 
 <!-- Add new entries above this line -->
 
+## 2026-12-12 — LLM streaming: idle watchdog replaces the absolute client timeout; builder retries a stalled round
+
+- **Change:** The four streaming LLM clients (`llm_openai.go`, `llm_anthropic.go`,
+  `llm_ollama.go`, `llm_local.go`) sent streaming requests through the same
+  `http.Client` used for blocking calls, with `Timeout: 300s` (180s for
+  Ollama/Local). `http.Client.Timeout` is an **absolute deadline for the whole
+  request, including the streamed body**, so any single builder round that
+  streamed for longer than the timeout was killed mid-flight with
+  `SSE stream error: context deadline exceeded (Client.Timeout or context
+  cancellation while reading body)`. Observed live: a round sat `Waiting for
+  model — 300s` and then died. Fix: a new shared helper `sse_idle.go` provides
+  (1) `newStreamHTTPClient()` — a per-provider `streamClient` with **no total
+  timeout** and a `ResponseHeaderTimeout` (60s) to bound the pre-stream phase —
+  and (2) an `idleWatchdog` that aborts a stream only when **no bytes arrive for
+  the idle window** (default 180s, `YOURQL_SSE_IDLE_SECONDS` override), reset on
+  every read. A stall now surfaces as the sentinel `ErrStreamStalled`, and
+  `BuildVizPage` **retries the round** (bounded, and disabling hidden reasoning
+  copy-on-write on the first stall) instead of aborting the whole build.
+
+- **Fundamental goal impact:** **Serves it.** Reliability of delivery — a long
+  but healthy generation is no longer cut off, and a genuinely stalled one
+  recovers in ~one idle window instead of failing hard. No answer-accuracy or
+  read-only impact: only request *lifetime* handling changed, never the SQL or
+  the prompt.
+
+- **Risk category(ies):** Answer delivery (improved), regression, provider
+  compatibility.
+
+- **Failure mode(s):**
+  1. **Removing the absolute timeout could let a request hang forever.**
+     *Mitigation:* the `idleWatchdog` closes the body on silence (unblocking the
+     in-flight read); `ResponseHeaderTimeout` bounds the connection/headers
+     phase; the caller's `ctx` still cancels (user "Stop", app shutdown). The
+     blocking (non-streaming) calls keep the original `httpClient` with its
+     total timeout — only the streaming path uses `streamClient`.
+  2. **An idle timeout could fire on a model that pauses to think between
+     deltas.** *Mitigation:* the window is generous (180s) and any byte —
+     including SSE comment/keepalive frames, which the scanner still sees —
+     resets it. A stall that fires is, by construction, complete silence for the
+     whole window.
+  3. **A retried round could duplicate committed work.** *Mitigation:* a stalled
+     round commits no assistant message and no tool calls (they are only
+     appended after a *successful* stream), so re-running the same round from the
+     same messages is safe. Retries are bounded (`maxStalledRounds = 2`).
+
+- **Reward:** Directly fixes the reported hard failure (a 300s stall that ended
+  the build). A long dashboard HTML written across many chunks can now finish;
+  every provider benefits (the bug was identical in all four clients).
+
+- **Mitigations:** New `sse_idle_test.go` covers watchdog fire/reset/stop,
+  `scanResult`, and an end-to-end stall against an `httptest` server that opens
+  the stream and goes silent (asserts `errors.Is(err, ErrStreamStalled)` and
+  that `streamClient.Timeout == 0`). `go build`/`go vet`/`go test ./...` green
+  across all four providers' packages.
+
+- **Decision:** Proceed. The change is mechanically identical across the four
+  streaming clients (one shared helper), only the already-failing path is
+  altered, and the blocking path is untouched.
+
+## 2026-12-12 — LLM reasoning budget: per-provider setting + builder starvation guard
+
+- **Change:** A reasoning model (GLM 5.3 Flash via OpenRouter) spent its entire
+  `max_tokens` budget on hidden reasoning for 11 straight rounds, returning
+  `finish_reason=length` with no content and no tool call, and the builder
+  retried the identical request for ~14 minutes. Two fixes: (1) a per-provider
+  **Reasoning Effort** setting (`llm_providers.reasoning_effort`) that the
+  OpenAI-compatible client maps onto OpenRouter's `reasoning` object or the
+  top-level `reasoning_effort` field (never sent when `auto`); the stream parser
+  now also reads `delta.reasoning`. (2) a **reasoning-starvation guard** in
+  `BuildVizPage`: on the first starved round the client is rebuilt with
+  reasoning off; on a second consecutive starved round the build aborts with an
+  actionable error.
+
+- **Fundamental goal impact:** **Serves it — no answer-pipeline impact.** The
+  setting only changes an outgoing request field; the guard only changes how the
+  builder reacts to an already-failed round. No change to read-only enforcement
+  or the answer path.
+
+- **Risk category(ies):** Regression, Provider compatibility, UX/Comfort, Data.
+
+- **Failure mode(s):**
+  1. **Strict providers reject an unknown `reasoning` field.** *Mitigation:* in
+     `auto` (the default) nothing is sent, so non-reasoning models and existing
+     providers are byte-for-byte unchanged; the `reasoning` object is only sent
+     to OpenRouter and `reasoning_effort` only to non-OpenRouter endpoints.
+  2. **New column breaks existing databases.** *Mitigation:* added via
+     `ensureColumn` (additive, idempotent); reads use `sql.NullString` so NULL
+     is handled.
+  3. **Escalation mutates the user's provider.** *Mitigation:* `builderClient`
+     copies the provider and forces the override on the copy only; a test
+     asserts the stored provider is untouched.
+  4. **Guard aborts a legitimate slow build.** *Mitigation:* it only triggers on
+     the strict signature (length + no content + no tool calls) on **two
+     consecutive** rounds; any other round resets the counter.
+  5. **Silent reasoning no longer shows in the UI.** *Mitigation:* the stream
+     parser now emits `delta.reasoning` as content, so thinking is visible.
+
+- **Reward:** Reasoning models can be used for dashboard builds without
+  burning the output budget, users get a direct knob (Settings → Model
+  Configurations → Reasoning Effort), and a pathological model now fails fast in
+  ~2 rounds instead of ~14 minutes.
+
+- **Mitigations (summary):** default sends nothing; additive column; copy-on-
+  write override; two-consecutive-round trigger; reasoning streamed.
+
+- **Decision:** Proceed. `documentation/GLM_REASONING_TOKEN_FINDINGS.md` holds
+  the full root-cause write-up and evidence.
+
+## 2026-12-10 — Viz Pages: serving contract split (data-free shell + data.json)
+
+- **Change:** The publish/serve contract is split so a refresh never rebuilds
+  HTML. A published bundle now ships a **data-free shell** as `document.html`
+  (`Assemble` with `InlineData:false`: template + inlined libraries + runtime
+  bridge, no run data), with the payload only in `data.json`. The host injects
+  the payload at serve time as `<script type="application/json"
+  id="report-payload">…</script>` (RBS §6.2's sanctioned fallback); the bridge
+  gains a `#report-payload` read path. `BuildVizPageBundle` gained a `hostShell`
+  flag: `PublishVizPage` passes `true`; the local **Bundle** export, the
+  base64 export, and the headless `GET /bundle` keep `false` (baked,
+  double-clickable). `ExportVizPageHTML` (single-file) is unchanged. The shell
+  carries **no nonce**; when no nonce is baked the bridge trusts only
+  `ev.source === window.parent`.
+
+- **Fundamental goal impact:** **Serves it — no answer-pipeline impact.**
+  Lives entirely in the Viz Page silo (§1.7). The read-only invariant is
+  untouched: the split changes *which file holds the data*, never how it is
+  produced.
+
+- **Risk category(ies):** Data integrity, Security, Regression, UX/Comfort.
+
+- **Failure mode(s):**
+  1. **Stale rows baked into the served shell** — refresh would replace
+     `data.json` but the page would keep showing old data. *Mitigation:* the
+     `hostShell` path never bakes; a test asserts `document.html` contains no
+     `__yourqlApply({` and is byte-identical with and without a run.
+  2. **The shell stops being a pure function of the bundle** (a per-render nonce
+     or theme leaking in), so it drifts across publishes and breaks cache /
+     idempotency. *Mitigation:* the shell uses no nonce and a fixed theme/height
+     from the manifest; a determinism test covers it. `document.html` is not an
+     input to `bundle_hash`, so it cannot move the Online idempotency key.
+  3. **Regression to the offline bundle export.** *Mitigation:* publish alone
+     flips to the shell; the local Save-Bundle, base64 export, and headless
+     download keep the baked document, and `ExportVizPageHTML` is unchanged.
+  4. **In-frame `fetch('./data.json')`** (the alternative considered and
+     rejected) would break the no-network sandbox and, under a sandbox without
+     `allow-same-origin`, fail CORS on an opaque origin. *Mitigation:* chose
+     element injection (§6.2); the frame stays network-free, no CSP relaxation.
+  5. **Weakened postMessage validation** once the hosted shell has no nonce.
+     *Mitigation:* absent a baked nonce the bridge requires
+     `ev.source === window.parent`; the embedded in-app path still bakes and
+     checks its nonce as before.
+  6. **Script-context breakout** when a host injects the payload element.
+     *Mitigation:* Go's `json.Marshal` escapes `<`, `>` and `&` (`\u003c` …),
+     so a marshaled payload cannot contain a literal `</script>`; Online
+     double-escapes as well.
+
+- **Reward:** A refresh becomes *data-only*: Online rewrites `data.json` and
+  never assembles HTML or imports the assembler. The shell is immutable and
+  cacheable for the bundle's lifetime, matching RBS §6.2/§7.3/§8.6, and the
+  desktop stays standard-aligned while the double-clickable offline artifact
+  survives as a separate export.
+
+- **Mitigations (summary):** publish-only shell; unconditional data-free shell
+  (test-enforced) + determinism/independence test; nonce→`event.source`
+  fallback; no in-frame network; JSON escaping; local/headless export unchanged.
+
+- **Decision:** Proceed. RBS-neutral (no standard amendment needed), siloed, and
+  it removes HTML assembly from the refresh path — the point of the change.
+
+## 2026-12-10 — Viz Pages: RBS/1 conformance, multi-connection routing, multi-file queries
+
+- **Change:** A follow-on to the 2026-12-09 Viz Pages entry. (a) **RBS/1
+  adoption** in `pkg/vizpages` — canonical `{{name}}` placeholders, structural
+  parameter types, a new `rbs.go` (manifest rendering, connections, the
+  `rbs1:` bundle hash), and dual-emit export (`manifest.yaml` + one
+  `queries/<name>.sql` per query + `index.html` alongside the legacy members).
+  (b) **Multi-connection routing** — `Runner.Connections` resolves each query's
+  `connection` to its own executor (`vizpage_connections.go`), so one bundle may
+  read from several databases. (c) **Multi-file queries** — the builder's new
+  `write_query(name, sql)` tool upserts one file per call; `sql_text` stays the
+  canonical store. (d) New Wails bindings: `ListConnections`,
+  `ListVizPageQueries`, `SaveVizPageMarkdown/CSV/PNG`, all via native save
+  dialogs. (e) **Payload ABI reconciliation** — the payload now carries the RBS
+  `name`/`bundle`/`hash` fields alongside the existing
+  `page`/`bundle_hash`, and `BundleHashFiles` implements the §3.5 hash exactly.
+
+- **Fundamental goal impact:** **Serves it — no answer-pipeline impact.** All
+  changes live in the Viz Page silo (§1.7). The read-only invariant is
+  preserved: `write_query` validates through `engine.ValidateReadOnlySQL`, and
+  every connection routes to the same `ExecuteSQLWithParams` choke point —
+  multi-connection adds *more destinations*, never a write path.
+
+- **Risk category(ies):** Data safety, Data integrity, Regression, UX/Comfort.
+
+- **Failure mode(s):**
+  1. **Read-only escape via a new entry point.** `write_query` is a new tool the
+     builder can call. *Mitigation:* it applies the identical
+     `ValidateReadOnlySQL` check as `write_sql` before storing, and the runner
+     re-validates at execution.
+  2. **Cross-database joins.** A query might try to join tables on different
+     connections. *Mitigation:* connections are per-query only; joins across
+     connections are impossible by construction, and the builder prompt + the
+     RBS guide state that result sets are combined in JavaScript.
+  3. **Connection-name confusion / credential leak via discovery.**
+     *Mitigation:* `ListConnections` returns a minimal DTO (`name` + `dialect`)
+     — never host/port/db/credentials; a bundle names a logical connection and
+     carries no credentials.
+  4. **Hash divergence.** If the run-time and export-time `rbs1:` hashes were
+     computed differently, a snapshot would look stale. *Mitigation:* one
+     shared `BundleHashFiles` + `RBSFileSet` + `QueryFileBody`, and the same
+     host-resolved connection/dialect threaded into both via
+     `RunOptions.Connection/Dialect`; the legacy `bundle_hash` (the Online
+     idempotency key) is untouched.
+  5. **Broken export silently.** HTML/Markdown/CSV/PNG exports used a Blob-URL
+     `<a download>`, which Wails' WKWebView ignores. *Mitigation:* all exports
+     now round-trip through a Go native Save dialog.
+  6. **Regression to existing pages.** *Mitigation:* the payload change is
+     purely additive; `sql_text`/`yaml_text`/`html_text` columns and all
+     existing bindings are unchanged; no schema migration.
+
+- **Reward:** Viz Pages become **portable** (RBS/1 bundles run on any
+  conformant host), can read from **several databases** in one report, are
+  authored **one query at a time** (more reliable LLM generation), and export
+  through dialogs that actually work on macOS. The payload now matches the
+  standard every model and host reads, closing the conformance gap.
+
+- **Mitigations (summary):** read-only choke point preserved for the new tool;
+  no cross-connection joins by construction; discovery DTO leaks nothing; one
+  shared §3.5 hash implementation for run-time and export; all exports via
+  native dialogs; additive payload change; no migration.
+
+- **Decision:** Proceed. Additive and siloed; the §0 absolute rule is preserved,
+  and the change makes the report format reusable across applications — the
+  stated goal of the standard.
+
 ## 2026-12-09 — Viz Pages (Reports): LLM-authored HTML/SQL + publishing to YourQL Online
 
 - **Change:** A new feature, **Viz Pages** — user-built, self-contained HTML

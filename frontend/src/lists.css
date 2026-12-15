@@ -1,0 +1,288 @@
+/* Shared list-view styles.
+ *
+ * Used by the Discussions list (App.svelte) and the Dashboards list
+ * (VizPagesView.svelte) so the two pages render identically. Everything is
+ * scoped under `.list-view` so it never leaks into other components.
+ *
+ * Keep this the single source of truth: when either list's chrome changes,
+ * change it here, not in a component's scoped block.
+ */
+
+.list-view {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Header (title + archived toggle + primary action) */
+.list-view .view-header {
+  padding: var(--space-6xl) var(--space-7xl) var(--space-4xl);
+  border-bottom: 1px solid var(--border-primary);
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-xl);
+}
+.list-view .view-header h2 {
+  margin: 0;
+  font-size: var(--font-5xl);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.list-view .view-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xl);
+}
+.list-view .archived-toggle {
+  font-size: var(--font-base);
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  cursor: pointer;
+}
+.list-view .archived-toggle input { cursor: pointer; }
+
+.list-view .view-content {
+  flex: 1;
+  padding: var(--space-6xl) var(--space-7xl);
+  overflow-y: auto;
+}
+
+/* Buttons inside the list view (the discussions/about buttons elsewhere in
+ * App.svelte keep their own scoped .btn). */
+.list-view .btn {
+  padding: var(--space-lg) var(--space-4xl);
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: var(--font-md);
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  justify-content: center;
+}
+.list-view .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+.list-view .btn-primary { background: var(--color-accent); color: #ffffff; }
+.list-view .btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
+
+/* Filter bar */
+.list-view .discussion-filters {
+  padding: var(--space-lg) var(--space-7xl) var(--space-md);
+  border-bottom: 1px solid var(--border-primary);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+.list-view .search-row {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+}
+.list-view .search-input-wrapper {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+.list-view .search-input-wrapper .search-icon {
+  position: absolute;
+  left: var(--space-md);
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.list-view .search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: var(--space-sm) var(--space-2xl) var(--space-sm) calc(var(--space-md) * 2 + 15px);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: var(--font-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.list-view .search-input:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
+}
+.list-view .search-clear-btn {
+  position: absolute;
+  right: var(--space-sm);
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-tertiary);
+  display: flex;
+  align-items: center;
+  padding: var(--space-2xs);
+  border-radius: 50%;
+}
+.list-view .search-clear-btn:hover { color: var(--text-primary); background: var(--bg-surface); }
+.list-view .filter-select {
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: var(--font-xs);
+  max-width: 11rem;
+  cursor: pointer;
+}
+.list-view .filter-select:focus { outline: none; border-color: var(--color-accent); }
+
+.list-view .active-filters-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.list-view .active-filters-label { font-size: var(--font-xs); color: var(--text-tertiary); }
+.list-view .filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-md);
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+.list-view .filter-pill button {
+  background: none;
+  border: none;
+  color: var(--color-accent);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  opacity: 0.7;
+}
+.list-view .filter-pill button:hover { opacity: 1; }
+.list-view .btn-clear-filters {
+  font-size: var(--font-xs);
+  padding: var(--space-2xs) var(--space-sm);
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  text-decoration: underline;
+  cursor: pointer;
+  margin-left: auto;
+}
+.list-view .btn-clear-filters:hover { color: var(--text-primary); }
+
+/* Rows */
+.list-view .conversations-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+.list-view .conversation-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-md);
+}
+.list-view .conversation-item {
+  background: var(--bg-tertiary);
+  padding: var(--space-2xl) var(--space-4xl);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-primary);
+  flex: 1;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.list-view .conversation-item:hover {
+  background: var(--color-accent-light);
+  border-color: var(--color-accent-border);
+}
+.list-view .conversation-item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.list-view .conversation-title {
+  font-size: var(--font-xl);
+  font-weight: 500;
+  color: var(--text-primary);
+  margin-bottom: var(--space-md);
+}
+.list-view .conversation-title .pin-indicator {
+  margin-right: var(--space-2xs);
+  vertical-align: -2px;
+  color: var(--color-accent);
+}
+.list-view .conversation-desc {
+  color: var(--text-secondary);
+  font-size: var(--font-sm);
+  margin: 0 0 var(--space-md);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.list-view .conversation-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+  font-size: var(--font-sm);
+  color: var(--text-tertiary);
+}
+.list-view .conversation-model,
+.list-view .conversation-db {
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  padding: var(--space-2xs) var(--space-md);
+  border-radius: var(--radius-md);
+  font-size: var(--font-xs);
+}
+.list-view .conversation-row-actions {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+}
+.list-view .row-tag-popover-wrapper { position: relative; }
+
+/* Tag chips */
+.list-view .tag-chip-row {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  padding: var(--space-2xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-xs);
+}
+.list-view .tag-chip-remove {
+  background: none;
+  border: none;
+  color: var(--color-accent);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.list-view .tag-chip-row:hover .tag-chip-remove { opacity: 0.7; }
+.list-view .tag-chip-remove:hover { opacity: 1 !important; }
+
+/* State variants */
+.list-view .conversation-row.pinned .conversation-item {
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-accent-light);
+}
+.list-view .conversation-row.archived { border-left: 3px solid var(--color-accent); }
+.list-view .conversation-row.archived .conversation-item {
+  border-left: none;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+.list-view .conversation-row.archived .conversation-title { opacity: 0.65; }

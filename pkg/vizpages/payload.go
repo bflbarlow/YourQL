@@ -11,7 +11,14 @@ import (
 // exposed as window.YourQLVizPage. It is JSON only — no functions, no HTML,
 // no code cross the boundary.
 type Payload struct {
-	Version    int                        `json:"version"`
+	Schema  string `json:"schema"`
+	Version int    `json:"version"`
+	// Bundle and Name are the RBS/1 fields (§7): the bundle id and its display
+	// name. For YourQL both are the viz page name.
+	Bundle string `json:"bundle"`
+	Name   string `json:"name"`
+	// Hash is the RBS/1 bundle hash (§3.5) the data was produced from.
+	Hash       string                     `json:"hash"`
 	Page       PageInfo                   `json:"page"`
 	BundleHash string                     `json:"bundle_hash"`
 	Params     map[string]string          `json:"params"`
@@ -43,14 +50,21 @@ type QueryResultData struct {
 	Index     map[string]int `json:"index"`
 	RowCount  int            `json:"row_count"`
 	Truncated bool           `json:"truncated"`
+	// Error is the per-query error (RBS §7, Appendix B: `error` is a string or
+	// null). A failed query still appears in `queries`, with an empty result
+	// set and this set, so a partial run is representable and a page can render
+	// the queries that did succeed. Omitted when empty.
+	Error string `json:"error,omitempty"`
 }
 
 // BuildPayload constructs the data payload from executed query results.
 // params are the query parameters bound into SQL; filters are the report
 // filter values delivered to the HTML for client-side filtering. results maps
-// query name → QueryResult; truncated marks queries that hit the row cap.
-func BuildPayload(page PageInfo, bundleHash string, params, filters map[string]string, theme string, run RunInfo, results map[string]*engine.QueryResult, truncated map[string]bool) *Payload {
-	queries := make(map[string]QueryResultData, len(results))
+// query name → QueryResult; truncated marks queries that hit the row cap;
+// errors maps query name → error message for queries that failed (these get a
+// payload entry with an empty result set and `error` set, RBS §7).
+func BuildPayload(page PageInfo, bundleHash, rbsHash string, params, filters map[string]string, theme string, run RunInfo, results map[string]*engine.QueryResult, truncated map[string]bool, errors map[string]string) *Payload {
+	queries := make(map[string]QueryResultData, len(results)+len(errors))
 	total := 0
 	for name, r := range results {
 		if r == nil {
@@ -78,6 +92,14 @@ func BuildPayload(page PageInfo, bundleHash string, params, filters map[string]s
 		}
 		total += r.RowCount
 	}
+	// A failed query (no result) still gets an entry, so the page can show what
+	// failed alongside the queries that succeeded.
+	for name, msg := range errors {
+		if _, ok := queries[name]; ok {
+			continue
+		}
+		queries[name] = QueryResultData{Columns: []string{}, Rows: [][]any{}, Index: map[string]int{}, RowCount: 0, Error: msg}
+	}
 	if run.RowCount == 0 {
 		run.RowCount = total
 	}
@@ -88,7 +110,11 @@ func BuildPayload(page PageInfo, bundleHash string, params, filters map[string]s
 		filters = map[string]string{}
 	}
 	return &Payload{
+		Schema:     "report-payload/1",
 		Version:    1,
+		Bundle:     page.Name,
+		Name:       page.Name,
+		Hash:       rbsHash,
 		Page:       page,
 		BundleHash: bundleHash,
 		Params:     params,

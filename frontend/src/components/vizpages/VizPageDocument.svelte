@@ -1,5 +1,6 @@
 <script>
   import { Download, FileText, Printer, Database, ChevronDown, ChevronRight, Image } from 'lucide-svelte'
+  import { ListVizPageQueries } from '../../../wailsjs/go/main/App.js'
 
   let {
     page = null,
@@ -11,6 +12,20 @@
   } = $props()
 
   let showSQL = $state(true)
+  let queryFiles = $state([])
+
+  // The page's queries as individual files (RBS queries/<name>.sql). Fetched
+  // from the canonical sql_text so the view shows exactly what the bundle ships.
+  $effect(() => {
+    const id = page?.id
+    if (!id) {
+      queryFiles = []
+      return
+    }
+    ListVizPageQueries(id)
+      .then((qs) => (queryFiles = qs || []))
+      .catch(() => (queryFiles = []))
+  })
   const manifest = $derived.by(() => {
     try {
       return JSON.parse(page?.manifest_json || '{}')
@@ -43,7 +58,7 @@
 <div class="viz-doc">
   <header class="viz-doc-header">
     <div>
-      <h2>{page?.name || 'Viz Page'}</h2>
+      <h2>{page?.name || 'Dashboard'}</h2>
       {#if page?.description}<p class="desc">{page.description}</p>{/if}
       <div class="meta">
         <span><Database size={13} /> data source {page?.data_source_id}</span>
@@ -79,10 +94,19 @@
 
   <section class="viz-doc-section">
     <button class="disclosure" onclick={() => (showSQL = !showSQL)}>
-      {#if showSQL}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if} SQL
+      {#if showSQL}<ChevronDown size={14} />{:else}<ChevronRight size={14} />{/if} Queries ({queryFiles.length || page?.query_count || 0})
     </button>
     {#if showSQL}
-      <pre class="sql"><code>{page?.sql_text || ''}</code></pre>
+      {#if queryFiles.length}
+        {#each queryFiles as q}
+          <details class="query-file" open={queryFiles.length === 1}>
+            <summary><code>queries/{q.name}.sql</code></summary>
+            <pre class="sql"><code>{q.sql}</code></pre>
+          </details>
+        {/each}
+      {:else}
+        <pre class="sql"><code>{page?.sql_text || ''}</code></pre>
+      {/if}
     {/if}
   </section>
 
@@ -146,6 +170,13 @@
       </ul>
     </section>
   {/if}
+
+  {#if page?.prompt}
+    <section class="viz-doc-section">
+      <h3>Prompt</h3>
+      <pre class="prompt">{page.prompt}</pre>
+    </section>
+  {/if}
 </div>
 
 <style>
@@ -179,6 +210,10 @@
   .lic { color: var(--text-tertiary); font-size: 0.75rem; }
   .disclosure { background: none; border: none; cursor: pointer; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; padding: 0; }
   .sql { background: var(--bg-secondary); padding: 12px; border-radius: 6px; overflow: auto; font-size: 0.8rem; }
+  .prompt { background: var(--bg-secondary); padding: 12px; border-radius: 6px; overflow: auto; font-size: 0.82rem; white-space: pre-wrap; word-break: break-word; margin: 0; color: var(--text-secondary); }
+  .query-file { margin-bottom: 6px; }
+  .query-file summary { cursor: pointer; font-size: 0.82rem; padding: 2px 0; }
+  .query-file .sql { margin-top: 4px; }
   .status-badge { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; background: var(--bg-secondary); }
   .status-success { background: var(--color-success, #1b7f3b); color: #fff; }
   .status-error { background: #b00020; color: #fff; }

@@ -440,6 +440,10 @@ func migrate() error {
 	ensureColumn("llm_providers", "max_tokens", "INTEGER DEFAULT 2000")
 	ensureColumn("llm_providers", "model_max_tokens", "INTEGER")
 	ensureColumn("llm_providers", "context_window", "INTEGER")
+	ensureColumn("llm_providers", "reasoning_effort", "TEXT")
+	// viz_pages.prompt stores the natural-language brief used to author the
+	// dashboard; the Details view shows it read-only.
+	ensureColumn("viz_pages", "prompt", "TEXT")
 	ensureColumn("conversation_messages", "metadata", "TEXT")
 	ensureColumn("conversation_messages", "tool_transcript", "TEXT")
 	ensureColumn("conversations", "streaming_enabled", "INTEGER DEFAULT 0")

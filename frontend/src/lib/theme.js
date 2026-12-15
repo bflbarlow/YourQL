@@ -93,9 +93,16 @@ function hexToRgba(hex, alpha) {
 }
 
 // ==================== Scale ====================
-export function applyScale(scale) {
+// setScale applies the scale to the DOM and localStorage only (no DB write).
+// Startup uses this so the saved scale is applied immediately, without
+// re-persisting it on every launch.
+function setScale(scale) {
   document.documentElement.setAttribute("data-ui-scale", scale);
   localStorage.setItem(SCALE_KEY, scale);
+}
+
+export function applyScale(scale) {
+  setScale(scale);
   UpdateGeneralSettings({ scale }).catch(() => {});
 }
 
@@ -219,8 +226,14 @@ export async function initFromStorage(GetGeneralSettings) {
   const savedSelection =
     localStorage.getItem(THEME_KEY) || DEFAULT_THEME_SELECTION;
   const savedAccent = localStorage.getItem(ACCENT_KEY) || DEFAULT_ACCENT;
+  const savedScale = localStorage.getItem(SCALE_KEY) || "medium";
   applyAccent(savedAccent);
   applyResolvedTheme(resolveTheme(savedSelection));
+  // Apply the saved scale up front too, exactly like theme and accent. Without
+  // this the page opens at the default size until the user re-picks a scale in
+  // Settings (the DB-sync step below used to skip the apply when the DB and
+  // localStorage values already matched).
+  setScale(savedScale);
 
   try {
     const settings = await GetGeneralSettings();
@@ -255,7 +268,10 @@ export async function initFromStorage(GetGeneralSettings) {
       applyAccent(finalAccent);
       applyResolvedTheme(resolveTheme(finalTheme));
     }
-    if (finalScale !== localScale) applyScale(finalScale);
+    // Always apply the resolved scale. The old `if (finalScale !== localScale)`
+    // guard meant the attribute was never set when the DB and localStorage
+    // agreed, so the page opened at the default size every time.
+    setScale(finalScale);
 
     localStorage.setItem(THEME_KEY, finalTheme);
     localStorage.setItem(ACCENT_KEY, finalAccent);

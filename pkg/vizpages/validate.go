@@ -50,12 +50,21 @@ type ValidateOptions struct {
 	// DataSourceActive, when non-nil, is consulted to confirm the manifest's
 	// data_source_id exists and is active.
 	DataSourceActive func(id int64) (exists bool, active bool)
+	// ConnectionExists, when non-nil, reports whether a logical connection name
+	// resolves in the host's catalog (§8.9). A nil map disables the check.
+	ConnectionExists func(name string) bool
 }
 
 var paramTypes = map[string]bool{
-	"string": true, "number": true, "boolean": true,
-	"date": true, "date_range": true, "enum": true,
+	"string": true, "integer": true, "number": true, "boolean": true,
+	"date": true, "datetime": true, "time": true,
+	"date_range": true, "datetime_range": true,
+	"enum": true, "list": true,
+	"identifier": true, "column": true, "table": true,
 }
+
+// dialectRe matches a plausible dialect token (ansi, postgres, mysql, …).
+var dialectRe = regexp.MustCompile(`^[a-z0-9_]+$`)
 
 // paramControls are the UI widgets a parameter or filter may request. When
 // empty the control is inferred from the value type.
@@ -97,6 +106,31 @@ func Validate(b *Bundle, opts ValidateOptions) ValidationErrors {
 	}
 	if len(m.Description) > MaxDescriptionLength {
 		add("yaml", "description", fmt.Sprintf("must be at most %d characters", MaxDescriptionLength))
+	}
+	// RBS fields: connection, dialect, entry, extensions.
+	if m.Connection != "" && !IsValidQueryName(m.Connection) {
+		add("yaml", "connection", "must be a valid logical connection name (letters, digits, underscore; not starting with a digit)")
+	}
+	if m.Dialect != "" && !dialectRe.MatchString(m.Dialect) {
+		add("yaml", "dialect", "must be a dialect token such as ansi, postgres, mysql, or sqlite")
+	}
+	if m.Entry != "" && (strings.HasPrefix(m.Entry, "/") || strings.Contains(m.Entry, "..")) {
+		add("yaml", "entry", "must be a relative path inside the bundle")
+	}
+	// Only an explicitly declared connection is checked; an absent one falls
+	// back to the host default (`main`) and is resolved at run time.
+	if opts.ConnectionExists != nil && m.Connection != "" && !opts.ConnectionExists(m.Connection) {
+		add("yaml", "connection", fmt.Sprintf("connection %q is not configured on this host", m.Connection))
+	}
+	for i, q := range m.Queries {
+		if q.Connection != "" && opts.ConnectionExists != nil && !opts.ConnectionExists(q.Connection) {
+			add("yaml", fmt.Sprintf("queries[%d].connection", i), fmt.Sprintf("connection %q is not configured on this host", q.Connection))
+		}
+	}
+	for key := range m.Extensions {
+		if !strings.HasPrefix(key, "x-") {
+			add("yaml", fmt.Sprintf("extensions.%s", key), "extension keys must start with x-")
+		}
 	}
 	if len(m.Tags) > MaxTags {
 		add("yaml", "tags", fmt.Sprintf("must have at most %d items", MaxTags))
@@ -214,6 +248,12 @@ func Validate(b *Bundle, opts ValidateOptions) ValidationErrors {
 		if q.TimeoutSeconds < 1 || q.TimeoutSeconds > MaxTimeoutSeconds {
 			add("yaml", fmt.Sprintf("queries[%d].timeout_seconds", i), fmt.Sprintf("must be between 1 and %d", MaxTimeoutSeconds))
 		}
+		if q.Connection != "" && !IsValidQueryName(q.Connection) {
+			add("yaml", fmt.Sprintf("queries[%d].connection", i), "must be a valid logical connection name")
+		}
+		if q.Dialect != "" && !dialectRe.MatchString(q.Dialect) {
+			add("yaml", fmt.Sprintf("queries[%d].dialect", i), "must be a dialect token")
+		}
 	}
 	parsedNames := map[string]bool{}
 	for _, q := range b.Queries {
@@ -243,14 +283,14 @@ func Validate(b *Bundle, opts ValidateOptions) ValidationErrors {
 		}
 		for _, ph := range placeholders {
 			if !declared[ph] {
-				add("sql", fmt.Sprintf("query %q", q.Name), fmt.Sprintf("placeholder :%s is not declared in the page or query parameters", ph))
+				add("sql", fmt.Sprintf("query %q", q.Name), fmt.Sprintf("placeholder {{%s}} / :%s is not declared in the page or query parameters", ph, ph))
 			}
 		}
 		// Only a query's own declared parameters must actually be used by it;
 		// page-level parameters may legitimately be used by only some queries.
 		for name := range queryOwn {
 			if !contains(placeholders, name) {
-				add("yaml", fmt.Sprintf("queries[%s].parameters", q.Name), fmt.Sprintf("declared parameter %q has no :%s placeholder", name, name))
+				add("yaml", fmt.Sprintf("queries[%s].parameters", q.Name), fmt.Sprintf("declared parameter %q has no {{%s}} placeholder", name, name))
 			}
 		}
 	}
@@ -304,6 +344,14 @@ func validateParam(errs *ValidationErrors, artifact, field string, p ParameterSp
 	}
 	if !paramTypes[p.Type] {
 		*errs = append(*errs, ValidationError{artifact, field + ".type", fmt.Sprintf("unknown parameter type %q", p.Type)})
+	}
+	// Structural parameters (identifier|column|table) are substituted, not
+	// bound, so an explicit allowlist is mandatory (security boundary, §5.4).
+	if (p.Type == "identifier" || p.Type == "column" || p.Type == "table") && len(p.Options) == 0 {
+		*errs = append(*errs, ValidationError{artifact, field + ".options", p.Type + " parameters must declare an allowlist of options"})
+	}
+	if p.ElemType != "" && !paramTypes[p.ElemType] {
+		*errs = append(*errs, ValidationError{artifact, field + ".elem_type", fmt.Sprintf("unknown element type %q", p.ElemType)})
 	}
 	if p.Control != "" && !paramControls[p.Control] {
 		*errs = append(*errs, ValidationError{artifact, field + ".control", fmt.Sprintf("unknown control %q", p.Control)})

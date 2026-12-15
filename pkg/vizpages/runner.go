@@ -18,6 +18,15 @@ type Executor interface {
 	Execute(ctx context.Context, sql string, args []any, timeout time.Duration) (*engine.QueryResult, error)
 }
 
+// ConnectionResolver resolves a logical connection name to the executor and
+// driver placeholder style for that database (RBS §8.9). It is the
+// multi-connection seam: when set on a Runner, each query is routed to the
+// executor of the connection it names, so one bundle may read from several
+// databases. When nil, the Runner uses its single Executor for every query.
+type ConnectionResolver interface {
+	Resolve(connection string) (Executor, PlaceholderStyle, error)
+}
+
 // AssetResolver resolves declared library references to inlinable assets.
 type AssetResolver interface {
 	Resolve(libs []LibraryRef) ([]ResolvedAsset, error)
@@ -65,6 +74,13 @@ type RunOptions struct {
 	Theme   string // resolved light|dark
 	Nonce   string
 	Style   PlaceholderStyle // driver placeholder syntax
+	// Connection and Dialect are the host-resolved logical connection name and
+	// dialect for the bundle's default connection. They are stamped into the
+	// RBS/1 manifest used for the bundle hash (§3.5) so the run-time hash agrees
+	// with the exported bundle. Empty means "use the manifest's effective
+	// connection/dialect".
+	Connection string
+	Dialect    string
 }
 
 // RunError is a categorized run failure.
@@ -94,9 +110,13 @@ type Result struct {
 // and no driver dispatch of its own.
 type Runner struct {
 	Executor Executor
-	Store    Store
-	Assets   AssetResolver
-	Now      func() time.Time
+	// Connections, when non-nil, routes each query to the executor of the
+	// logical connection the query names (RBS §8.9). When nil, Executor runs
+	// every query.
+	Connections ConnectionResolver
+	Store       Store
+	Assets      AssetResolver
+	Now         func() time.Time
 }
 
 // Run validates the bundle, binds parameters, executes each query through the
@@ -120,7 +140,6 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 	}
 
 	bundleHash := b.Hash()
-	style := opts.Style
 
 	// The UI sends one value map containing both query parameters and report
 	// filters; split them by the manifest's declarations. Filters are delivered
@@ -133,6 +152,23 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 	var firstErr *RunError
 
 	for _, q := range b.Queries {
+		// Resolve the query's connection (RBS §8.9): a bundle may route each
+		// query to a different database, so the executor and the driver's
+		// placeholder style are chosen per query.
+		exec := r.Executor
+		style := opts.Style
+		if r.Connections != nil {
+			e, s, rerr := r.Connections.Resolve(b.Manifest.EffectiveQueryConnection(q.Name))
+			if rerr != nil {
+				if firstErr == nil {
+					firstErr = &RunError{Category: "source_unavailable", Message: SanitizeError(rerr.Error())}
+				}
+				metas = append(metas, QueryMeta{Name: q.Name, Error: SanitizeError(rerr.Error())})
+				continue
+			}
+			exec, style = e, s
+		}
+
 		declared := EffectiveQueryParams(b.Manifest, q.Name)
 		boundSQL, args, err := Bind(q.SQL, style, declared, sqlParams)
 		if err != nil {
@@ -148,7 +184,7 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 		}
 
 		qStart := r.Now()
-		qr, err := r.Executor.Execute(ctx, boundSQL, args, time.Duration(q.TimeoutSeconds)*time.Second)
+		qr, err := exec.Execute(ctx, boundSQL, args, time.Duration(q.TimeoutSeconds)*time.Second)
 		qDur := int(r.Now().Sub(qStart).Milliseconds())
 		if err != nil {
 			if ctx.Err() != nil {
@@ -184,8 +220,32 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 	}
 	durMS := int(r.Now().Sub(start).Milliseconds())
 	runInfo := RunInfo{StartedAt: start.UTC().Format(time.RFC3339), DurationMS: durMS, RowCount: totalRows}
+
+	// Resolve assets up front: they are content-addressed inputs to the RBS/1
+	// bundle hash (§3.5), and the same slice is reused for assembly. A failure
+	// still degrades to the Page view (not a hard run error), as before.
+	var assets []ResolvedAsset
+	var assetErr error
+	if r.Assets != nil {
+		assets, assetErr = r.Assets.Resolve(b.Manifest.Libraries)
+	}
+
+	// RBS/1 bundle hash over manifest + entry + query files + resolved assets.
+	// The manifest is rendered with the host-resolved connection/dialect so this
+	// hash equals the one the exporter records in the same bundle.
+	rbsManifest, _ := BuildRBSManifestYAML(b.Manifest, opts.Connection, opts.Dialect)
+	rbsHash := BundleHashFiles(b.RBSFileSet(rbsManifest, assets))
+
 	page := PageInfo{ID: opts.PageID, Name: b.Manifest.Name, Description: b.Manifest.Description}
-	payload := BuildPayload(page, bundleHash, sqlParams, filterValues, opts.Theme, runInfo, results, truncated)
+	// Collect per-query failures so the payload carries `error` for each failed
+	// query (RBS §7): a partial run must be representable to the page.
+	errs := map[string]string{}
+	for _, m := range metas {
+		if m.Error != "" {
+			errs[m.Name] = m.Error
+		}
+	}
+	payload := BuildPayload(page, bundleHash, rbsHash, sqlParams, filterValues, opts.Theme, runInfo, results, truncated, errs)
 
 	res := &Result{
 		Status:     "success",
@@ -196,12 +256,11 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 		DurationMS: durMS,
 	}
 
-	// Resolve assets and assemble the document. Asset failure degrades to the
-	// Page view; it is not a hard error for the run.
+	// Assemble the document from the assets resolved above. An asset failure
+	// degrades to the Page view; it is not a hard error for the run.
 	if r.Assets != nil {
-		assets, err := r.Assets.Resolve(b.Manifest.Libraries)
-		if err != nil {
-			res.Err = &RunError{Category: "asset_unavailable", Message: SanitizeError(err.Error())}
+		if assetErr != nil {
+			res.Err = &RunError{Category: "asset_unavailable", Message: SanitizeError(assetErr.Error())}
 			res.Status = "error"
 		} else {
 			doc, err := Assemble(b, payload, assets, AssembleOptions{

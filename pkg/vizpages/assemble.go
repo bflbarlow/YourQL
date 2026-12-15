@@ -153,9 +153,23 @@ func buildBridge(nonce, inline string) string {
       var i = q.index ? q.index[col] : undefined;
       if (i === undefined) return [];
       return q.rows.map(function (r) { return r[i]; });
+    },
+    // escapeHtml makes a value safe to inject via innerHTML. Pages SHOULD use
+    // this instead of hand-rolling an entity map: a hand-written map is a
+    // frequent source of "unexpected quote" JavaScript syntax errors.
+    escapeHtml: function (v) {
+      return String(v == null ? "" : v)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
     }
   };
   window.YourQLVizPage = api;
+  // RBS runtime global: the same object under the standard name, so a
+  // portable bundle can read data via window.ReportBundle (report-payload/1).
+  window.ReportBundle = api;
 
   var filterListeners = [];
   function notifyFilters() {
@@ -176,9 +190,17 @@ func buildBridge(nonce, inline string) string {
 
   function apply(payload) {
     data = payload;
+    api.schema = payload.schema || "report-payload/1";
     api.version = payload.version || 1;
+    // RBS/1 runtime surface (§6.2): name, bundle, and hash are the standard
+    // fields a portable bundle reads. YourQL also exposes page and
+    // bundle_hash; the standard fields fall back to them so old payloads and
+    // new ones both work.
     api.page = payload.page;
+    api.name = payload.name || (payload.page && payload.page.name);
+    api.bundle = payload.bundle || api.name;
     api.bundle_hash = payload.bundle_hash;
+    api.hash = payload.hash || payload.bundle_hash;
     api.params = payload.params || {};
     api.filters = payload.filters || {};
     api.theme = payload.theme;
@@ -244,7 +266,12 @@ func buildBridge(nonce, inline string) string {
 
   window.addEventListener("message", function (ev) {
     var m = ev.data;
-    if (!m || m.nonce !== NONCE) return;
+    if (!m) return;
+    // Embedded mode bakes a per-render NONCE; require it. A hosted shell
+    // (RBS §6.2 fallback, data injected as an element) carries no nonce, so
+    // trust only the parent frame as the message source.
+    if (NONCE) { if (m.nonce !== NONCE) return; }
+    else if (ev.source !== window.parent) return;
     if (m.type === "yourql:data") apply(m.payload);
     else if (m.type === "yourql:filters") { api.filters = m.filters || {}; notifyFilters(); }
     else if (m.type === "yourql:png-request") capturePNG(m.id);
@@ -267,6 +294,27 @@ func buildBridge(nonce, inline string) string {
     var rm = r && (r.message || r.stack) ? (r.message || r.stack) : String(r);
     reportError("Unhandled rejection: " + rm);
   });
+
+  // RBS §6.2 server-side fallback: a host MAY deliver the payload as a
+  // <script type="application/json" id="report-payload"> element instead of
+  // inlining or postMessaging it. A hosted shell has no other data source, so
+  // read the element if present. The element may be injected before or after
+  // this script, so try now and again on DOMContentLoaded.
+  var elementLoaded = false;
+  function loadReportPayloadElement() {
+    if (elementLoaded) return;
+    var el = null;
+    try { el = document.getElementById("report-payload"); } catch (e) {}
+    if (!el) return;
+    var txt = el.textContent || "";
+    if (!txt.replace(/\s/g, "")) return;
+    try { apply(JSON.parse(txt)); elementLoaded = true; }
+    catch (e) { reportError("report-payload parse failed: " + (e && e.message ? e.message : e)); }
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", loadReportPayloadElement);
+  }
+  loadReportPayloadElement();
 ` + inline + `
 })();
 </script>

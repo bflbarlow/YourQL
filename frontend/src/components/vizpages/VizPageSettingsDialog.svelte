@@ -232,7 +232,7 @@
 
 <ConfirmDialog
   open={deleteConfirmOpen}
-  title="Delete Viz Page"
+  title="Delete Dashboard"
   body={page ? `Delete “${page.name}”? Its run history is removed too.` : ''}
   confirmLabel="Delete"
   onconfirm={doDelete}

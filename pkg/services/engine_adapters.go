@@ -75,15 +75,16 @@ func (s *SqliteLLMProviderStore) GetByID(id uint) (*engine.LLMProviderMeta, erro
 		return nil, err
 	}
 	return &engine.LLMProviderMeta{
-		ID:             p.ID,
-		Name:           p.Name,
-		Provider:       p.Provider,
-		APIKey:         strOrEmpty(p.APIKey),
-		Model:          strOrEmpty(p.Model),
-		BaseURL:        strOrEmpty(p.BaseURL),
-		ContextWindow:  p.ContextWindow,
-		MaxTokens:      p.MaxTokens,
-		ModelMaxTokens: p.ModelMaxTokens,
+		ID:              p.ID,
+		Name:            p.Name,
+		Provider:        p.Provider,
+		APIKey:          strOrEmpty(p.APIKey),
+		Model:           strOrEmpty(p.Model),
+		BaseURL:         strOrEmpty(p.BaseURL),
+		ContextWindow:   p.ContextWindow,
+		MaxTokens:       p.MaxTokens,
+		ModelMaxTokens:  p.ModelMaxTokens,
+		ReasoningEffort: strOrEmpty(p.ReasoningEffort),
 	}, nil
 }
 
@@ -93,15 +94,16 @@ func (s *SqliteLLMProviderStore) GetDefault() (*engine.LLMProviderMeta, error) {
 		return nil, err
 	}
 	return &engine.LLMProviderMeta{
-		ID:             p.ID,
-		Name:           p.Name,
-		Provider:       p.Provider,
-		APIKey:         strOrEmpty(p.APIKey),
-		Model:          strOrEmpty(p.Model),
-		BaseURL:        strOrEmpty(p.BaseURL),
-		ContextWindow:  p.ContextWindow,
-		MaxTokens:      p.MaxTokens,
-		ModelMaxTokens: p.ModelMaxTokens,
+		ID:              p.ID,
+		Name:            p.Name,
+		Provider:        p.Provider,
+		APIKey:          strOrEmpty(p.APIKey),
+		Model:           strOrEmpty(p.Model),
+		BaseURL:         strOrEmpty(p.BaseURL),
+		ContextWindow:   p.ContextWindow,
+		MaxTokens:       p.MaxTokens,
+		ModelMaxTokens:  p.ModelMaxTokens,
+		ReasoningEffort: strOrEmpty(p.ReasoningEffort),
 	}, nil
 }
 

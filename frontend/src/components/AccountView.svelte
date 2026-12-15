@@ -2,12 +2,17 @@
   // AccountView — YourQL Online connection. Reached from the main sidebar
   // (under Settings), not from the Settings tabs. The stored token is never
   // returned to the UI.
+  //
+  // YourQL Online is NOT launched yet: while ONLINE_AVAILABLE is false the page
+  // shows a "Coming Soon" notice only. Flip it to true (once Online ships) to
+  // restore the full sign-in / token UI below — no other change needed.
   import {
     GetOnlineAccount, VerifyOnlineToken, SignInOnline, CancelOnlineSignIn, SignOutOnline,
     OpenOnlineTokenPage, GetOnlineKeychainSettings, SetOnlineKeychainEnabled
   } from '../../wailsjs/go/main/App.js'
   import { EventsOn } from '../../wailsjs/runtime/runtime.js'
   import { confirm } from '../lib/confirm.svelte.js'
+  import { ONLINE_AVAILABLE } from '../lib/features.js'
 
   let account = $state({ connected: false })
   let tokenInput = $state('')
@@ -23,6 +28,7 @@
   loadAccount()
 
   async function loadAccount() {
+    if (!ONLINE_AVAILABLE) return
     try {
       account = (await GetOnlineAccount()) || { connected: false }
       const ks = await GetOnlineKeychainSettings()
@@ -116,6 +122,7 @@
 </script>
 
 <div class="account-view">
+  {#if ONLINE_AVAILABLE}
   <section class="card">
     <h3>YourQL Online</h3>
     {#if account?.connected}
@@ -171,6 +178,13 @@
       {#if keychainError}<p class="err">{keychainError}</p>{/if}
     </section>
   {/if}
+  {:else}
+  <section class="card coming-soon">
+    <span class="cs-pill">Coming Soon</span>
+    <h3>YourQL Online</h3>
+    <p class="cs-text">YourQL Online is where you can share dashboards, have online conversations, and more.</p>
+  </section>
+  {/if}
 </div>
 
 <style>
@@ -201,4 +215,18 @@
   .err { color: #b00020; font-size: 0.85rem; margin: 8px 0 0; }
   .warn { color: #b06a00; font-size: 0.85rem; margin: 8px 0 0; }
   .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+  .coming-soon { text-align: left; }
+  .cs-pill {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--color-accent);
+    background: var(--color-accent-light, rgba(2, 136, 209, 0.1));
+    border-radius: 999px;
+    padding: 3px 10px;
+    margin-bottom: 10px;
+  }
+  .cs-text { color: var(--text-secondary); margin: 0; line-height: 1.55; font-size: 0.9rem; }
 </style>

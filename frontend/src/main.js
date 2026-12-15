@@ -5,6 +5,7 @@ import { initFromStorage } from "./lib/theme.js";
 import { initHtmlBridge } from "./lib/htmlBridge.js";
 import "./variables.css";
 import "./minimalist.css";
+import "./lists.css";
 
 // Theme / accent / scale — owned by lib/theme.js.
 initFromStorage(GetGeneralSettings);

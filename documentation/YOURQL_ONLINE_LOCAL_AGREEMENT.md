@@ -28,9 +28,10 @@ meant to be **mirrored byte-for-byte** into each repo at
 | **R7** | Canonical hash vocabulary? | Adopt the desktop's **`bundle_hash`** verbatim as the idempotency key and version identifier. Online **recomputes** it and rejects mismatches. | Online-proposed; Local adopted. |
 | **R8** | Does snapshot upload the report's data? | **Yes.** A snapshot publishes real result rows. Publishing requires plain-language consent in the desktop UI, and a defined retention/erasure policy on Online. An audience (`self`/`users`/`organization`/`public`) is access control, **not** a data-residency guarantee. | Raised by Local; Online owned and adopted (§5). |
 | **R9** | Token lifetime? | Tokens carry a **default expiry (90 days)**; "no expiry" is an explicit opt-in. Scopes stay minimal. OS-keychain storage on the desktop is **prioritized, not deferred**. The `tokenStore` seam stays for a future interactive flow. | Local-proposed; Online adopted. |
-| **R10** | Can you republish *fresh data* under the same artifacts? | **Yes — idempotency is by *version*, not bytes.** Same `bundle_hash` + a changed data fingerprint ⇒ replace `data_json` + `document_html` in place, keep the version, advance `data_updated_at` (§2.5). | Raised by Local (data-freshness trap); Online adopted, with a content-fingerprint refinement. |
+| **R10** | Can you republish *fresh data* under the same artifacts? | **Yes — idempotency is by *version*, not bytes.** Same `bundle_hash` + a changed data fingerprint ⇒ replace **`data_json`** in place, keep the version, advance `data_updated_at` (§2.5). **Narrowed by R13** (the shell is never rewritten). | Raised by Local (data-freshness trap); Online adopted, with a content-fingerprint refinement. |
 | **R11** | Slugs collide across orgs — how are pages addressed? | **Serving URLs are tenant-qualified: `/p/{org}/{slug}` and `/pages/{org}/{slug}`** (plus `/frame`, `/sharing`). `slug` stays unique per org; each user gets one hidden, non-promotable **personal org**; membership moves to `memberships`. `GET /api/v1/me` gains `organizations`. Endpoints, scopes, hash, and bundle members are **unchanged**. | Online-proposed (live cross-org 404); Local review. **Amended 2026-12-08** (§5). |
 | **R12** | Which org does a publish target, and who may publish? | **The publish request may name its target organization** (`POST /api/v1/vizpages` field `organization_id`, an opaque string); omitted ⇒ the token's **active org** (backward compatible). Authorization is by **user membership**, not token binding: the caller must be a **publisher** of that org — an **admin**, or a member carrying the **`is_publisher`** capability on `memberships`. This **tightens** v1, where any member could publish. | Online-proposed (Local request); Local concurred. **Amended 2026-12-08** (§5). |
+| **R13** | Does a refresh rewrite the served document, and how does the served page get its data? | **No — a refresh rewrites only the payload.** The published `document.html` is an **immutable, data-free shell** (template + inlined libraries + frame bridge + SQL/footer), a pure function of `bundle_hash`; run rows live only in `data.json`. The host delivers the payload by **injecting one `<script type="application/json" id="report-payload">` element** into the shell at serve time (RBS §6.2's sanctioned fallback), so the frame stays **network-free**. The per-render nonce is dropped on the hosted path (`event.source === parent`). R10 narrows: same `bundle_hash` + changed fingerprint ⇒ replace **`data_json` only**. **No RBS amendment.** | Online-proposed; Local landed the desktop side and concurred **2026-12-11** (§2.11). |
 
 ---
 
@@ -88,7 +89,7 @@ The uploaded artifact is the deterministic zip from `BuildVizPageBundle`
 | `manifest.json` | always | no | `schema`, `bundle_hash`, `created_at`, assets, etc. |
 | `assets/<sha256>.<kind>` | as referenced | no | integrity checked against `manifest.libraries[]` |
 | `data.json` | `includeData=true` (snapshot) | **no** | §5.1 payload; the report's rows |
-| `document.html` | `includeData=true` (snapshot) | **no** | desktop-assembled serving doc; **carried, un-hashed** |
+| `document.html` | `includeData=true` (snapshot) | **no** | **data-free shell** (§2.11) — no run rows; **carried, un-hashed** |
 
 **Rule:** the hash is over **`yaml`, `sql`, `html` only**. Adding `document.html`
 or `data.json` never moves `bundle_hash`. The Online validator must treat
@@ -134,7 +135,7 @@ exists, the server compares a **data fingerprint**, not raw bytes:
 |---|---|
 | New `(org, bundle_hash)` | `201`; new version |
 | Same hash, **same fingerprint** | `200`; true no-op, nothing changes |
-| Same hash, **different fingerprint** | `200`; replace `data_json` + `document_html` in place, advance `data_updated_at`; **version identity and `bundle_hash` unchanged** |
+| Same hash, **different fingerprint** | `200`; replace **`data_json`** in place (the shell is untouched), advance `data_updated_at`; **version identity and `bundle_hash` unchanged** |
 
 **Data fingerprint.** `data.json` embeds run metadata (`run.started_at`,
 `run.duration_ms`, `run.id` — `payload.go:RunInfo`), so hashing the raw bytes
@@ -154,7 +155,7 @@ would report "changed" for two runs with *identical rows*. The fingerprint is
 
 | `publish.mode` | Bundle must carry | v1 behaviour |
 |---|---|---|
-| `snapshot` | `data.json` **and** `document.html`, else `422 bundle_incomplete` | Served from `document.html` verbatim |
+| `snapshot` | `data.json` **and** `document.html` (the shell), else `422 bundle_incomplete` | Served as the shell + an injected `#report-payload` element (§2.11) |
 | `live` | nothing (source-only is valid) | Accepted/stored; refresh gated by a `data_source_binding` |
 
 **Client flow.** On publish the desktop must ensure a **current run** for the
@@ -263,24 +264,73 @@ per request — not at connect/consent, and with no re-auth or token re-mint.
 - No new endpoints, scopes, hash recipe, or bundle members. Full model:
   `documentation/TENANT_MODEL.md` §5.
 
+### 2.11 Immutable shell + separate payload (R13)
+
+The published document and its data are **separate artifacts**. A refresh swaps
+the data and **never** rebuilds the document.
+
+- **The split.** `document.html` is a **shell**: template + inlined libraries +
+  frame bridge (+ SQL block/footer), with **no** run rows. `data.json` is the
+  **payload** (`report-payload/1`) — the run's rows. The shell is a pure function
+  of `bundle_hash`; the payload changes on every refresh.
+- **Desktop emission.** On the **publish** path (`PublishVizPage` →
+  `BuildVizPageBundle(hostShell=true)`) the desktop emits the **data-free shell**
+  (`Assemble(InlineData:false)`, no baked nonce, fixed light theme + manifest
+  height) and `data.json` beside it. The **local** Save-Bundle / base64 export /
+  headless `GET /bundle` paths (`hostShell=false`) keep the baked, directly
+  runnable document, and `ExportVizPageHTML` (single file) is unchanged. What
+  Online receives on publish is the shell.
+- **Delivery — element injection, not a fetch.** At serve time the host injects
+  **one** element into the immutable shell:
+  `<script type="application/json" id="report-payload">{payload}</script>`. The
+  bridge reads `#report-payload` on load (immediately **and** on
+  `DOMContentLoaded`) and calls `__yourqlApply`. This is RBS §6.2's sanctioned
+  server-side fallback: the frame performs **no** network request, `connect-src`
+  stays `'none'`, and the sandbox is **not** widened with `allow-same-origin`.
+  No new route is required.
+- **Injection safety.** Go's `json.Marshal` escapes `<`, `>`, `&` to
+  `\u003c`/`\u003e`/`\u0026`, so a marshaled payload can never contain a literal
+  `</script>`. Online escapes additionally as defense-in-depth.
+- **Nonce.** The hosted shell carries **no baked nonce**; parent→frame messages
+  are authorized by `event.source === window.parent` alone (the desktop bridge
+  does not pin `ev.origin`, keeping the standard host-agnostic). The embedded /
+  in-app path keeps its baked nonce, checked as before. This is what keeps the
+  shell a pure function of `bundle_hash` — a per-render nonce would make it
+  public and non-deterministic.
+- **Refresh = payload swap.** A refresh replaces `data_json` (with
+  `data_fingerprint` + `data_updated_at`) **in place** on the same version;
+  `document_html`, `bundle_hash`, and the serving URL are untouched. Verified by
+  the desktop: `document.html` is byte-identical with vs. without a run and
+  deterministic across builds.
+- **No standard change.** RBS/1 already separates the page from the payload
+  (`GET /r/{id}` vs. `/r/{id}/data.json`, §8.6; §7.3; §8.2; §8.5), so this is
+  **not** an RBS amendment.
+- **Hash impact.** `document.html` is not an input to `bundle_hash`, so the shell
+  can never move the idempotency key.
+- **Refresh wire (reserved).** The job wire (agent claim/complete, direct-source
+  credentials, scheduling) is specified in `ONLINE_DATA_REFRESHING.md`. Its
+  **credential classes and direct-source CRUD are not yet in force** — they land
+  under R13's umbrella once the org's decisions on direct mode are settled.
+
 ---
 
 ## 3. Data governance (R8)
 
-**What leaves the machine.** A snapshot's `data.json` **and** the served
-`document.html` both contain the actual result rows. `private` is access control,
-not a data-residency guarantee.
+**What leaves the machine.** A snapshot's `data.json` contains the actual result
+rows. The published `document.html` is a **data-free shell** (R13/§2.11) — it
+carries no rows. An audience is access control, not a data-residency guarantee.
 
 1. **Consent.** The desktop UI must state, plainly and before publishing,
    *"Publishing uploads this report's data to YourQL Online."* Show row counts /
    approximate size; require an affirmative action for the first publish and when
    visibility widens. **Prerequisite for R4.**
-2. **Retention.** Payload + document are retained for a configurable per-org TTL
-   (**default 90 days**, confirmed by both teams 2026-12-08), not indefinitely.
-   `document.html` counts as payload. Purged/torn-down pages keep only source
-   artifacts + `bundle_hash`.
-3. **Erasure.** `DELETE /api/v1/vizpages/{id}/data` nulls `data_json` +
-   `document_html`, sets `data_purged_at`, and keeps the page/source version.
+2. **Retention.** The payload (`data.json`) is retained for a configurable
+   per-org TTL (**default 90 days**, confirmed by both teams 2026-12-08), not
+   indefinitely. The shell carries no rows and is not part of retention.
+   Purged/torn-down pages keep only source artifacts + `bundle_hash`.
+3. **Erasure.** `DELETE /api/v1/vizpages/{id}/data` nulls `data_json`, sets
+   `data_purged_at`, and keeps the page/source version (the shell is retained —
+   it holds no rows).
    Unpublish and purge are independent. Tenant offboarding purges payloads and
    sources across the org after an export.
 4. **Encryption & audit.** Payload columns encrypted at rest; org-scoped access
@@ -294,16 +344,17 @@ One point remains; everything else is frozen.
 
 | # | Item | Owner | Impact |
 |---|---|---|---|
-| O4 | Worst-case bundle size (large `data.json` + `document.html`) vs the 50 MiB default. | Both | May need per-org tuning. |
+| O4 | Worst-case bundle size (large `data.json` + shell) vs the 50 MiB default. | Both | May need per-org tuning. |
 
 **Closed:**
 
 | # | Item | Resolution |
 |---|---|---|
-| O1 | `document.html` in `BuildVizPageBundle` | ✅ Implemented (gated on `includeData`; byte-identical to `ExportVizPageHTML`; `bundle_hash` proven unchanged with/without). |
+| O1 | `document.html` in `BuildVizPageBundle` | ✅ Implemented; the publish path emits the **data-free shell** (`hostShell=true`, R13) and `bundle_hash` is proven unchanged with/without. |
 | O2 | Payload TTL | ✅ 90 days confirmed by both teams (§3). |
 | O3 | Online pins the shared `bundle_hash` vector | ✅ `services/vizpages/bundle_test.go:TestBundleHashVector` asserts `sha256:20ecdceb…1b818`. |
 | O5 | `document.html` member path | ✅ `<slug>/document.html`, same directory as `vizpage.yaml`. |
+| O6 | Online serve-side element injection (R13) | ✅ Implemented 2026-12-11 (`services/vizpages/render.go`; public + private-frame handlers); the shell is served with one `#report-payload` element and `connect-src` stays `'none'`. |
 
 **Implementation (Online, 2026-12-08):** Phases 0–4 of the receive spec are
 implemented and covered by tests; Phase 5 is implemented to the v1 gate
@@ -352,6 +403,17 @@ implemented and covered by tests; Phase 5 is implemented to the v1 gate
   **tightening** (a plain member can no longer publish). `GET /api/v1/me` gains
   an additive `publisher` field on `organization` and `organizations[]`. Full
   model: `documentation/TENANT_MODEL.md` §5.
+- **Amendment (2026-12-11) — immutable shell + separate payload (R13).** The
+  published `document.html` is a **data-free shell** (a pure function of
+  `bundle_hash`); run rows live only in `data.json`. Online delivers the payload
+  by **injecting one `#report-payload` element** into the shell at serve time, so
+  the frame performs no network request and the CSP/sandbox are unchanged. The
+  hosted shell drops the per-render nonce (`event.source === parent`). A refresh
+  replaces **`data_json` only** — `document_html` is never rebuilt. The desktop
+  landed the publish-path shell (`BuildVizPageBundle(hostShell=true)`); local
+  Save-Bundle / export keep the baked document. **No RBS amendment** — the split
+  is already latent in RBS/1. Full model:
+  `documentation/ONLINE_DATA_REFRESHING.md` §5.12.
 
 ---
 
@@ -364,6 +426,7 @@ implemented and covered by tests; Phase 5 is implemented to the v1 gate
 - `documentation/YOURQL_ONLINE_LOCAL_LOGIN.md` — the interactive sign-in contract (Auth Code + PKCE; the amendment to R2).
 - `documentation/YOURQL_LOCAL_INTERACTIVE_SIGNIN_REVIEW.md` — Online's review of the Local sign-in suggestion.
 - `documentation/TENANT_MODEL.md` — tenant model, personal orgs, tenant-qualified URLs (Online).
+- `documentation/ONLINE_DATA_REFRESHING.md` — the refresh plan and the shell/payload serving model (R13).
 - `documentation/YOURQL_REQUIREMENTS.md` — §4.4 API tokens; namespace.
 - `documentation/BUNDLE_HASH_TEST_VECTOR.md` + `bundle_hash_test_vector.json` (mirror).
 
@@ -403,4 +466,5 @@ The wire (endpoints, hash recipe, bundle members, error codes, schema string) is
 | R10 (snapshot republication refreshes data in place) | ✅ | ✅ |
 | R11 (tenant-qualified URLs; personal orgs) | ✅ interim resolver landed; full phase planned | ✅ |
 | R12 (publish-time org; Publisher capability on memberships; `publisher` in `/me`) | ✅ implemented + tested | ⏳ desktop org picker pending mirror |
-| `document.html` carried verbatim / un-hashed | ✅ | ✅ (emit + carry; O1 closed) |
+| R13 (immutable shell + separate payload; element injection; `data.json`-only refresh) | ✅ implemented + tested (2026-12-11) | ✅ publish-path shell landed + tested (2026-12-11) |
+| `document.html` carried / un-hashed (now the data-free shell) | ✅ | ✅ (emit + carry; O1 closed) |

@@ -41,7 +41,7 @@ export function CreateConversation(arg1:string,arg2:any,arg3:any):Promise<models
 
 export function CreateDataSource(arg1:string,arg2:string,arg3:string,arg4:number,arg5:string,arg6:string,arg7:string,arg8:string,arg9:string,arg10:string,arg11:string,arg12:string):Promise<void>;
 
-export function CreateLLMProvider(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number):Promise<void>;
+export function CreateLLMProvider(arg1:string,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:string):Promise<void>;
 
 export function CreateSkill(arg1:string,arg2:string):Promise<models.Skill>;
 
@@ -131,6 +131,8 @@ export function GetVizPageRegistry():Promise<Array<services.LibraryEntry>>;
 
 export function ListAllTags():Promise<Array<string>>;
 
+export function ListConnections():Promise<Array<main.ConnectionInfo>>;
+
 export function ListConversations():Promise<Array<models.Conversation>>;
 
 export function ListDataSources():Promise<Array<main.DataSourceSetting>>;
@@ -142,6 +144,8 @@ export function ListLLMProviders():Promise<Array<main.LLMProviderSetting>>;
 export function ListSkills():Promise<Array<models.Skill>>;
 
 export function ListVizPageChatMessages(arg1:number):Promise<Array<models.VizPageChatMessage>>;
+
+export function ListVizPageQueries(arg1:number):Promise<Array<services.VizPageQueryFile>>;
 
 export function ListVizPageRuns(arg1:number,arg2:number):Promise<Array<models.VizPageRun>>;
 
@@ -179,7 +183,15 @@ export function RestoreConversation(arg1:number):Promise<void>;
 
 export function RevokeGoogleSheetsAuth(arg1:number):Promise<void>;
 
+export function SaveVizPageBundle(arg1:number,arg2:boolean):Promise<string>;
+
+export function SaveVizPageCSV(arg1:number):Promise<string>;
+
 export function SaveVizPageHTML(arg1:number):Promise<string>;
+
+export function SaveVizPageMarkdown(arg1:number):Promise<string>;
+
+export function SaveVizPagePNG(arg1:number,arg2:string):Promise<string>;
 
 export function SetAgentLoopConfigKey(arg1:string,arg2:string):Promise<void>;
 
@@ -204,6 +216,8 @@ export function SetSkillActive(arg1:number,arg2:boolean):Promise<void>;
 export function SetVizPagePinned(arg1:number,arg2:boolean):Promise<void>;
 
 export function SetVizPageStatus(arg1:number,arg2:string):Promise<void>;
+
+export function ShouldShowGettingStarted():Promise<boolean>;
 
 export function SignInOnline():Promise<Record<string, any>>;
 
@@ -247,7 +261,7 @@ export function UpdateDiscussionDefaults(arg1:models.DiscussionDefaults):Promise
 
 export function UpdateGeneralSettings(arg1:main.GeneralSettings):Promise<void>;
 
-export function UpdateLLMProvider(arg1:number,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number):Promise<void>;
+export function UpdateLLMProvider(arg1:number,arg2:string,arg3:string,arg4:string,arg5:string,arg6:number,arg7:string):Promise<void>;
 
 export function UpdateSkill(arg1:number,arg2:string,arg3:string):Promise<models.Skill>;
 

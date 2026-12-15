@@ -13,13 +13,29 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"path"
+	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 )
 
-// ManifestVersion is the only supported manifest version.
-const ManifestVersion = 1
+// ManifestVersion is the only supported manifest version. RBSVersion is the
+// RBS/1 format version; a manifest may declare either `version: 1` (legacy) or
+// `rbs: 1` (RBS). They are the same number and interchangeable on read.
+const (
+	ManifestVersion = 1
+	RBSVersion      = 1
+
+	// DefaultConnection is the RBS logical connection name a bundle uses when
+	// it does not name one. The host maps it to a real database (§8.9).
+	DefaultConnection = "main"
+	// DefaultDialect is the RBS SQL dialect assumed when a bundle does not
+	// declare one.
+	DefaultDialect = "ansi"
+	// DefaultEntry is the RBS entry document name.
+	DefaultEntry = "index.html"
+)
 
 // Limits enforced by validation.
 const (
@@ -39,12 +55,18 @@ const (
 	MaxIntervalSeconds   = 86400
 )
 
-// Manifest is the parsed form of vizpage.yaml.
+// Manifest is the parsed form of vizpage.yaml / manifest.yaml. RBS fields
+// (`rbs`, `connection`, `dialect`, `entry`, `meta`, `extensions`) travel
+// alongside the earlier YourQL fields so one manifest satisfies both.
 type Manifest struct {
-	Version      int             `yaml:"version" json:"version"`
+	RBS          int             `yaml:"rbs,omitempty" json:"rbs,omitempty"`
+	Version      int             `yaml:"version,omitempty" json:"version"`
 	Name         string          `yaml:"name" json:"name"`
 	Description  string          `yaml:"description,omitempty" json:"description"`
 	Tags         []string        `yaml:"tags,omitempty" json:"tags"`
+	Connection   string          `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Dialect      string          `yaml:"dialect,omitempty" json:"dialect,omitempty"`
+	Entry        string          `yaml:"entry,omitempty" json:"entry,omitempty"`
 	DataSourceID int64           `yaml:"data_source_id,omitempty" json:"data_source_id"`
 	Queries      []QuerySpec     `yaml:"queries" json:"queries"`
 	Parameters   []ParameterSpec `yaml:"parameters,omitempty" json:"parameters"`
@@ -53,18 +75,73 @@ type Manifest struct {
 	Render       RenderSpec      `yaml:"render" json:"render"`
 	Refresh      RefreshSpec     `yaml:"refresh,omitempty" json:"refresh"`
 	Publish      PublishSpec     `yaml:"publish,omitempty" json:"publish"`
+	Meta         map[string]any  `yaml:"meta,omitempty" json:"meta,omitempty"`
+	Extensions   map[string]any  `yaml:"extensions,omitempty" json:"extensions,omitempty"`
+}
+
+// EffectiveConnection returns the logical connection name, defaulting to
+// DefaultConnection.
+func (m *Manifest) EffectiveConnection() string {
+	if m == nil || m.Connection == "" {
+		return DefaultConnection
+	}
+	return m.Connection
+}
+
+// EffectiveDialect returns the declared SQL dialect, defaulting to
+// DefaultDialect.
+func (m *Manifest) EffectiveDialect() string {
+	if m == nil || m.Dialect == "" {
+		return DefaultDialect
+	}
+	return m.Dialect
+}
+
+// EffectiveEntry returns the entry document name, defaulting to DefaultEntry.
+func (m *Manifest) EffectiveEntry() string {
+	if m == nil || m.Entry == "" {
+		return DefaultEntry
+	}
+	return m.Entry
+}
+
+// QuerySpecByName returns the manifest query declaration with the given name.
+func (m *Manifest) QuerySpecByName(name string) *QuerySpec {
+	if m == nil {
+		return nil
+	}
+	for i := range m.Queries {
+		if m.Queries[i].Name == name {
+			return &m.Queries[i]
+		}
+	}
+	return nil
+}
+
+// EffectiveQueryConnection returns the logical connection a named query runs on
+// (RBS §8.9): the query's own `connection` override, else the manifest default.
+// A bundle may route different queries to different databases; the host
+// resolves each name through its catalog.
+func (m *Manifest) EffectiveQueryConnection(name string) string {
+	if qs := m.QuerySpecByName(name); qs != nil && qs.Connection != "" {
+		return qs.Connection
+	}
+	return m.EffectiveConnection()
 }
 
 // QuerySpec is one named query declaration.
 type QuerySpec struct {
-	Name           string          `yaml:"name" json:"name"`
-	Description    string          `yaml:"description,omitempty" json:"description,omitempty"`
-	Parameters     []ParameterSpec `yaml:"parameters,omitempty" json:"parameters"`
-	MaxRows        int             `yaml:"max_rows,omitempty" json:"max_rows"`
-	TimeoutSeconds int             `yaml:"timeout_seconds,omitempty" json:"timeout_seconds"`
+	Name           string            `yaml:"name" json:"name"`
+	Description    string            `yaml:"description,omitempty" json:"description,omitempty"`
+	Connection     string            `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Dialect        string            `yaml:"dialect,omitempty" json:"dialect,omitempty"`
+	Parameters     []ParameterSpec   `yaml:"parameters,omitempty" json:"parameters"`
+	Types          map[string]string `yaml:"types,omitempty" json:"types,omitempty"`
+	MaxRows        int               `yaml:"max_rows,omitempty" json:"max_rows"`
+	TimeoutSeconds int               `yaml:"timeout_seconds,omitempty" json:"timeout_seconds"`
 }
 
-// ParameterSpec describes a query parameter (bound into SQL as :name) or a
+// ParameterSpec describes a query parameter (bound into SQL as {{name}}) or a
 // report filter (delivered to the HTML for client-side filtering).
 //
 // Type is the value type (string|number|boolean|date|date_range|enum) used for
@@ -82,6 +159,14 @@ type ParameterSpec struct {
 	// Description is accepted for documentation only; it is not rendered by the
 	// parameter bar but is common in model-authored manifests.
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+
+	// RBS additions. Immutable marks a parameter as part of the signed access
+	// grant (§10): a viewer may not change it in a signed link. Multiple marks
+	// a parameter that carries several values (an IN-list); ElemType is the
+	// scalar type of those values when Type is "list".
+	Immutable bool   `yaml:"immutable,omitempty" json:"immutable,omitempty"`
+	Multiple  bool   `yaml:"multiple,omitempty" json:"multiple,omitempty"`
+	ElemType  string `yaml:"elem_type,omitempty" json:"elem_type,omitempty"`
 }
 
 // LibraryRef declares an external JS/CSS library dependency by registry id.
@@ -162,6 +247,24 @@ func ParseManifest(yamlText string) (*Manifest, error) {
 }
 
 func applyManifestDefaults(m *Manifest) {
+	// RBS `rbs` and legacy `version` are the same value; accept either and
+	// normalize so both are populated.
+	if m.Version == 0 {
+		m.Version = m.RBS
+	}
+	if m.Version == 0 {
+		m.Version = ManifestVersion
+	}
+	if m.RBS == 0 {
+		m.RBS = m.Version
+	}
+	// Connection and dialect are intentionally NOT defaulted into the struct:
+	// they are host facts (Repair fills them from the selected data source), and
+	// the Effective* accessors supply `main`/`ansi` when unset. Entry is a
+	// bundle fact with a fixed default.
+	if m.Entry == "" {
+		m.Entry = DefaultEntry
+	}
 	if m.Render.Height == 0 {
 		m.Render.Height = DefaultRenderHeight
 	}
@@ -214,6 +317,95 @@ func BundleHash(yamlText, sqlText, htmlText string) string {
 // Hash returns the bundle's canonical hash.
 func (b *Bundle) Hash() string {
 	return BundleHash(b.YAMLText, b.SQLText, b.HTMLText)
+}
+
+// normalizeText converts CRLF to LF so a bundle hashes identically on any
+// platform (RBS §3.5): text files are normalized, binary files are not.
+func normalizeText(s string) string {
+	return strings.ReplaceAll(s, "\r\n", "\n")
+}
+
+// rbsTextExts are the extensions the RBS/1 bundle hash treats as text (§3.5):
+// their CRLF is normalized to LF before hashing. Every other file is hashed
+// byte-for-byte.
+var rbsTextExts = map[string]bool{
+	".html": true, ".css": true, ".js": true, ".sql": true, ".yaml": true,
+	".yml": true, ".json": true, ".svg": true, ".txt": true, ".md": true,
+}
+
+// BundleHashFiles computes the RBS/1 bundle hash (§3.5): SHA-256 over every
+// bundled file, sorted by its bundle-relative UTF-8 path, each file
+// contributing `path + 0x00 + bytes + 0x00`. Text files are CRLF-normalized to
+// LF first; all other files are hashed verbatim. The digest is namespaced with
+// the `rbs1:` prefix so a future change to canonicalization cannot collide.
+// Host-written files (manifest.json, data.json) MUST NOT be passed in.
+func BundleHashFiles(files map[string][]byte) string {
+	paths := make([]string, 0, len(files))
+	for p := range files {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths) // Go compares strings by UTF-8 byte order, per §3.5
+	h := sha256.New()
+	for _, p := range paths {
+		body := files[p]
+		if rbsTextExts[path.Ext(p)] {
+			body = []byte(normalizeText(string(body)))
+		}
+		h.Write([]byte(p))
+		h.Write([]byte{0})
+		h.Write(body)
+		h.Write([]byte{0})
+	}
+	return "rbs1:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// RBSFileSet returns the bundle-author-controlled files of the RBS/1 bundle
+// (§3.5), keyed by bundle-relative path with `/` separators: the manifest
+// (`manifest.yaml`), the entry document, one file per query
+// (`queries/<name>.sql`), and every resolved library asset
+// (`assets/<sha256>.<kind>`). When manifestText is empty the canonical RBS
+// manifest is rendered with the bundle's effective connection and dialect.
+//
+// Callers pass the *same* values the exporter writes, so the run-time and
+// export-time hashes agree on any host.
+func (b *Bundle) RBSFileSet(manifestText string, assets []ResolvedAsset) map[string][]byte {
+	if manifestText == "" {
+		if m, err := BuildRBSManifestYAML(b.Manifest, "", ""); err == nil && m != "" {
+			manifestText = m
+		} else {
+			manifestText = b.YAMLText
+		}
+	}
+	files := map[string][]byte{
+		"manifest.yaml":             []byte(manifestText),
+		b.Manifest.EffectiveEntry(): []byte(b.HTMLText),
+	}
+	for _, q := range b.Queries {
+		files["queries/"+q.Name+".sql"] = []byte(QueryFileBody(q.SQL))
+	}
+	for _, a := range assets {
+		sum := sha256.Sum256([]byte(a.Content))
+		files[fmt.Sprintf("assets/%x.%s", sum[:], a.Kind)] = []byte(a.Content)
+	}
+	return files
+}
+
+// QueryFileBody is the exact byte content of a query's `queries/<name>.sql`
+// file: the statement, with a trailing newline guaranteed. The bundle hash
+// covers these bytes, so the exporter and the hasher MUST share this function.
+func QueryFileBody(sql string) string {
+	if !strings.HasSuffix(sql, "\n") {
+		return sql + "\n"
+	}
+	return sql
+}
+
+// RBSHash returns the RBS/1 hash (§3.5) of the bundle's manifest, entry, and
+// query files, using the bundle's effective connection and dialect. Resolved
+// library assets are not available here; pass them to RBSFileSet at the call
+// sites that have them so the hash matches the exported bundle.
+func (b *Bundle) RBSHash() string {
+	return BundleHashFiles(b.RBSFileSet("", nil))
 }
 
 // MarshalManifest renders a manifest back to canonical YAML. It is used after

@@ -3,13 +3,14 @@
   import { EventsOn } from '../../../wailsjs/runtime/runtime.js'
   import { Wand2, X, Save, Square } from 'lucide-svelte'
   import {
-    ListDataSources, ListLLMProviders, BuildVizPage, CancelVizPageBuild,
+    ListDataSources, ListConnections, ListLLMProviders, BuildVizPage, CancelVizPageBuild,
     CreateVizPage, UpdateVizPage, GetVizPage,
   } from '../../../wailsjs/go/main/App.js'
 
   let { editPageID = null, dataSourceID = null, onClose = null, onSaved = null } = $props()
 
   let sources = $state([])
+  let connections = $state([])
   let providers = $state([])
   let selectedSource = $state(null)
   let selectedProvider = $state(null)
@@ -21,9 +22,17 @@
   let error = $state('')
   let unsub = null
 
+  // The logical connection name the host will stamp onto this page: the
+  // selected data source's name normalized the same way the host does.
+  let selectedSourceName = $derived(sources.find((s) => s.id === selectedSource)?.name || '')
+  function connKey(name) {
+    return String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+  }
+
   onMount(async () => {
     try {
       sources = (await ListDataSources()) || []
+      connections = (await ListConnections()) || []
       providers = (await ListLLMProviders()) || []
       const defProvider = providers.find((p) => p.is_default)
       if (defProvider) selectedProvider = defProvider.id
@@ -101,6 +110,9 @@
         sql_text: result.sql_text,
         html_text: result.html_text,
         llm_provider_id: result.llm_provider_id ?? null,
+        // Preserved for display on the Details tab; an empty value leaves any
+        // previously stored prompt untouched.
+        prompt: prompt.trim(),
       }
       if (editPageID) {
         await UpdateVizPage(editPageID, input)
@@ -117,7 +129,7 @@
 <div class="builder-overlay" role="dialog" aria-modal="true">
   <div class="builder">
     <header class="builder-header">
-      <h3><Wand2 size={16} /> {editPageID ? 'Edit Viz Page with AI' : 'New Viz Page'}</h3>
+      <h3><Wand2 size={16} /> {editPageID ? 'Edit Dashboard with AI' : 'New Dashboard'}</h3>
       <button class="btn-icon" onclick={() => onClose?.()}><X size={16} /></button>
     </header>
 
@@ -136,9 +148,22 @@
       </label>
     </div>
 
+    {#if connections.length}
+      <div class="builder-conns">
+        <span class="conns-label">Connections</span>
+        {#each connections as c}
+          <span
+            class="conn-chip"
+            class:active={selectedSourceName && connKey(selectedSourceName) === c.name}
+            title={`dialect: ${c.dialect}`}
+          >{c.name}<em>{c.dialect}</em></span>
+        {/each}
+      </div>
+    {/if}
+
     <textarea
       class="builder-prompt"
-      placeholder="Describe the viz page you want (e.g. 'Monthly revenue by region as a stacked bar chart, with a month filter')."
+      placeholder="Describe the dashboard you want (e.g. 'Monthly revenue by region as a stacked bar chart, with a month filter')."
       bind:value={prompt}
       rows="4"
     ></textarea>
@@ -212,6 +237,11 @@
   .builder-form { display: flex; gap: 12px; padding: 12px 16px 0; flex-wrap: wrap; }
   .builder-form label { display: flex; flex-direction: column; gap: 4px; font-size: 0.8rem; color: var(--text-secondary); flex: 1; min-width: 180px; }
   .builder-form select { padding: 6px; border: 1px solid var(--border-primary); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); }
+  .builder-conns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 16px 0; font-size: 0.78rem; }
+  .conns-label { color: var(--text-tertiary); margin-right: 2px; }
+  .conn-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid var(--border-primary); border-radius: 999px; color: var(--text-secondary); }
+  .conn-chip em { font-style: normal; color: var(--text-tertiary); font-size: 0.7rem; }
+  .conn-chip.active { border-color: var(--color-accent); color: var(--text-primary); }
   .builder-prompt { margin: 12px 16px 0; padding: 10px; border: 1px solid var(--border-primary); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); resize: vertical; font-family: inherit; }
   .builder-error { margin: 10px 16px 0; padding: 8px 10px; background: rgba(176,0,32,0.08); color: #b00020; border-radius: 6px; font-size: 0.82rem; }
   .builder-log { margin: 12px 16px; padding: 8px; background: var(--bg-secondary); border-radius: 6px; max-height: 160px; overflow: auto; font-size: 0.78rem; }

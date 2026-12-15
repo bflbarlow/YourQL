@@ -273,16 +273,17 @@ func (a *App) SetConversationSkill(conversationID uint, skillID uint, enabled bo
 
 // LLMProviderSetting represents an LLM provider configuration for the frontend
 type LLMProviderSetting struct {
-	ID             uint   `json:"id"`
-	Name           string `json:"name"`
-	Provider       string `json:"provider"`
-	Model          string `json:"model,omitempty"`
-	BaseURL        string `json:"baseURL,omitempty"`
-	IsDefault      bool   `json:"is_default"`
-	IsActive       bool   `json:"is_active"`
-	MaxTokens      int    `json:"maxTokens"`
-	ModelMaxTokens int    `json:"modelMaxTokens"`
-	ContextWindow  int    `json:"contextWindow"`
+	ID              uint   `json:"id"`
+	Name            string `json:"name"`
+	Provider        string `json:"provider"`
+	Model           string `json:"model,omitempty"`
+	BaseURL         string `json:"baseURL,omitempty"`
+	IsDefault       bool   `json:"is_default"`
+	IsActive        bool   `json:"is_active"`
+	MaxTokens       int    `json:"maxTokens"`
+	ModelMaxTokens  int    `json:"modelMaxTokens"`
+	ContextWindow   int    `json:"contextWindow"`
+	ReasoningEffort string `json:"reasoningEffort"`
 }
 
 func (a *App) ListLLMProviders() ([]LLMProviderSetting, error) {
@@ -313,32 +314,38 @@ func (a *App) ListLLMProviders() ([]LLMProviderSetting, error) {
 		if p.ContextWindow != nil {
 			contextWindow = *p.ContextWindow
 		}
+		reasoningEffort := ""
+		if p.ReasoningEffort != nil {
+			reasoningEffort = *p.ReasoningEffort
+		}
 		settings = append(settings, LLMProviderSetting{
-			ID:             p.ID,
-			Name:           p.Name,
-			Provider:       p.Provider,
-			Model:          model,
-			BaseURL:        baseURL,
-			IsDefault:      p.IsDefault,
-			IsActive:       p.IsActive,
-			MaxTokens:      maxTokens,
-			ModelMaxTokens: modelMaxTokens,
-			ContextWindow:  contextWindow,
+			ID:              p.ID,
+			Name:            p.Name,
+			Provider:        p.Provider,
+			Model:           model,
+			BaseURL:         baseURL,
+			IsDefault:       p.IsDefault,
+			IsActive:        p.IsActive,
+			MaxTokens:       maxTokens,
+			ModelMaxTokens:  modelMaxTokens,
+			ContextWindow:   contextWindow,
+			ReasoningEffort: reasoningEffort,
 		})
 	}
 	return settings, nil
 }
 
-func (a *App) CreateLLMProvider(name, provider, model, baseURL, apiKey string, maxTokens int) error {
+func (a *App) CreateLLMProvider(name, provider, model, baseURL, apiKey string, maxTokens int, reasoningEffort string) error {
 	var mt *int
 	if maxTokens > 0 {
 		mt = &maxTokens
 	}
-	_, err := services.CreateLLMProvider(name, provider, model, baseURL, apiKey, true, "", mt)
+	re := normalizeReasoningEffort(reasoningEffort)
+	_, err := services.CreateLLMProvider(name, provider, model, baseURL, apiKey, true, "", mt, re)
 	return err
 }
 
-func (a *App) UpdateLLMProvider(id uint, name, model, baseURL, apiKey string, maxTokens int) error {
+func (a *App) UpdateLLMProvider(id uint, name, model, baseURL, apiKey string, maxTokens int, reasoningEffort string) error {
 	var mt *int
 	if maxTokens > 0 {
 		mt = &maxTokens
@@ -347,8 +354,23 @@ func (a *App) UpdateLLMProvider(id uint, name, model, baseURL, apiKey string, ma
 	if apiKey != "" {
 		ak = &apiKey
 	}
-	_, err := services.UpdateLLMProvider(id, &name, &model, &baseURL, ak, nil, mt)
+	re := normalizeReasoningEffort(reasoningEffort)
+	_, err := services.UpdateLLMProvider(id, &name, &model, &baseURL, ak, nil, mt, re)
 	return err
+}
+
+// normalizeReasoningEffort returns a pointer to the trimmed effort value, or a
+// pointer to an empty string when unset (which the CRUD layer persists as NULL).
+// It never returns nil so UpdateLLMProvider always writes the field.
+func normalizeReasoningEffort(v string) *string {
+	v = strings.TrimSpace(strings.ToLower(v))
+	switch v {
+	case "none", "minimal", "low", "medium", "high":
+		return &v
+	default:
+		empty := ""
+		return &empty
+	}
 }
 
 func (a *App) DeleteLLMProvider(id uint) error {
@@ -413,6 +435,14 @@ type DataSourceSetting struct {
 	Extra                string `json:"extra,omitempty"`
 	FilePath             string `json:"file_path,omitempty"`
 	FileType             string `json:"file_type,omitempty"`
+}
+
+// ConnectionInfo is the RBS §8.9.4 discovery surface: a logical connection name
+// and its SQL dialect. It deliberately omits host, port, database, username,
+// password, DSN, and the backing data-source id.
+type ConnectionInfo struct {
+	Name    string `json:"name"`
+	Dialect string `json:"dialect"`
 }
 
 // filePathStr returns the file path string for a data source.
@@ -504,6 +534,21 @@ func (a *App) ListDataSources() ([]DataSourceSetting, error) {
 		})
 	}
 	return settings, nil
+}
+
+// ListConnections returns the logical connections a bundle may name (RBS
+// §8.9.4). Names + dialects only; never a host, port, database, credential, or
+// DSN.
+func (a *App) ListConnections() ([]ConnectionInfo, error) {
+	entries, err := services.ConnectionCatalogForDisplay()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ConnectionInfo, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, ConnectionInfo{Name: e.Name, Dialect: e.Dialect})
+	}
+	return out, nil
 }
 
 func (a *App) CreateDataSource(name, dbType, host string, port int, database, username, password, sslMode, config, extra, filePath, fileType string) error {
@@ -858,6 +903,12 @@ func writeFile(path, content string) error {
 	return err
 }
 
+// writeFileBytes writes raw binary content to a file path. Used by the Viz
+// Page bundle export, whose output is a zip archive rather than text.
+func writeFileBytes(path string, content []byte) error {
+	return os.WriteFile(path, content, 0o644)
+}
+
 // GetAppSetting returns the value for a single app setting key.
 func (a *App) GetAppSetting(key string) (string, error) {
 	return services.GetAppSetting(key)
@@ -935,6 +986,22 @@ type GeneralSettings struct {
 // GetAppVersion returns the running app version, injected at build time via ldflags.
 func (a *App) GetAppVersion() string {
 	return appVersion
+}
+
+// ShouldShowGettingStarted reports whether the Getting Started landing page must
+// be shown on *every* launch. It is driven by the YOURQL_SHOW_GETTING_STARTED
+// environment variable (loaded from .env), so it can be toggled for testing
+// without touching persisted settings.
+//
+// When this is false, the page is shown only on the very first launch; the
+// frontend tracks that with the app_settings key "getting_started_seen".
+func (a *App) ShouldShowGettingStarted() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("YOURQL_SHOW_GETTING_STARTED"))) {
+	case "1", "true", "yes", "on", "always":
+		return true
+	default:
+		return false
+	}
 }
 
 // GetGeneralSettings returns persisted settings from the local database.

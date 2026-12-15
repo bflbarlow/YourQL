@@ -74,8 +74,8 @@ export function CreateDataSource(arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8,
   return window['go']['main']['App']['CreateDataSource'](arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11, arg12);
 }
 
-export function CreateLLMProvider(arg1, arg2, arg3, arg4, arg5, arg6) {
-  return window['go']['main']['App']['CreateLLMProvider'](arg1, arg2, arg3, arg4, arg5, arg6);
+export function CreateLLMProvider(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['main']['App']['CreateLLMProvider'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
 
 export function CreateSkill(arg1, arg2) {
@@ -254,6 +254,10 @@ export function ListAllTags() {
   return window['go']['main']['App']['ListAllTags']();
 }
 
+export function ListConnections() {
+  return window['go']['main']['App']['ListConnections']();
+}
+
 export function ListConversations() {
   return window['go']['main']['App']['ListConversations']();
 }
@@ -276,6 +280,10 @@ export function ListSkills() {
 
 export function ListVizPageChatMessages(arg1) {
   return window['go']['main']['App']['ListVizPageChatMessages'](arg1);
+}
+
+export function ListVizPageQueries(arg1) {
+  return window['go']['main']['App']['ListVizPageQueries'](arg1);
 }
 
 export function ListVizPageRuns(arg1, arg2) {
@@ -350,8 +358,24 @@ export function RevokeGoogleSheetsAuth(arg1) {
   return window['go']['main']['App']['RevokeGoogleSheetsAuth'](arg1);
 }
 
+export function SaveVizPageBundle(arg1, arg2) {
+  return window['go']['main']['App']['SaveVizPageBundle'](arg1, arg2);
+}
+
+export function SaveVizPageCSV(arg1) {
+  return window['go']['main']['App']['SaveVizPageCSV'](arg1);
+}
+
 export function SaveVizPageHTML(arg1) {
   return window['go']['main']['App']['SaveVizPageHTML'](arg1);
+}
+
+export function SaveVizPageMarkdown(arg1) {
+  return window['go']['main']['App']['SaveVizPageMarkdown'](arg1);
+}
+
+export function SaveVizPagePNG(arg1, arg2) {
+  return window['go']['main']['App']['SaveVizPagePNG'](arg1, arg2);
 }
 
 export function SetAgentLoopConfigKey(arg1, arg2) {
@@ -400,6 +424,10 @@ export function SetVizPagePinned(arg1, arg2) {
 
 export function SetVizPageStatus(arg1, arg2) {
   return window['go']['main']['App']['SetVizPageStatus'](arg1, arg2);
+}
+
+export function ShouldShowGettingStarted() {
+  return window['go']['main']['App']['ShouldShowGettingStarted']();
 }
 
 export function SignInOnline() {
@@ -486,8 +514,8 @@ export function UpdateGeneralSettings(arg1) {
   return window['go']['main']['App']['UpdateGeneralSettings'](arg1);
 }
 
-export function UpdateLLMProvider(arg1, arg2, arg3, arg4, arg5, arg6) {
-  return window['go']['main']['App']['UpdateLLMProvider'](arg1, arg2, arg3, arg4, arg5, arg6);
+export function UpdateLLMProvider(arg1, arg2, arg3, arg4, arg5, arg6, arg7) {
+  return window['go']['main']['App']['UpdateLLMProvider'](arg1, arg2, arg3, arg4, arg5, arg6, arg7);
 }
 
 export function UpdateSkill(arg1, arg2, arg3) {

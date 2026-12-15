@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YourQL — Getting Started</title>
+
+  <!--
+    Getting Started walkthrough — the animated "how it works" player, reused
+    verbatim from the marketing site (walkthrough.js is self-contained: it holds
+    both the markup and the timeline; styles.css carries the animations).
+
+    This page is embedded in an <iframe> by frontend/src/components/GettingStarted.svelte
+    so the site's styles never leak into the app's UI.
+
+    The mount below opts into the app's variant of the player:
+      * data-skip-chapters="1" — drop "Download and Install": the user has
+        already installed the app to reach this screen. The remaining chapters
+        renumber themselves automatically (now 1..5).
+      * data-welcome="Welcome" — a big centered word holds for 3s, then fades
+        away to begin the walkthrough.
+      * data-fade-in-first — ease the opening chapter in (fade + a short hold)
+        instead of snapping it on.
+  -->
+
+  <link rel="stylesheet" href="./styles.css">
+
+  <!-- Theme: follow the app. The parent passes ?theme=light|dark (baked in so
+       there is no flash). Fall back to a saved/OS preference only when opened
+       standalone (e.g. previewing the marketing page directly). -->
+  <script>
+    (function () {
+      var theme = null;
+      try { theme = new URLSearchParams(location.search).get('theme'); } catch (e) {}
+      if (theme !== 'dark' && theme !== 'light') {
+        var saved = null;
+        try { saved = localStorage.getItem('theme'); } catch (e) {}
+        theme = saved || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+  </script>
+
+  <style>
+    html, body { margin: 0; background: var(--color-bg); }
+    /* The player is normally a page hero; inside the app it is the whole page. */
+    .gs-wrap { max-width: 1040px; margin: 0 auto; padding: 8px 16px 24px; }
+    .page-walkthrough #walkthrough { padding-top: 0; }
+    .page-walkthrough .stage-figure { margin-top: 0; }
+  </style>
+</head>
+<body class="page-walkthrough">
+  <main class="gs-wrap">
+    <div data-walkthrough data-skip-chapters="1" data-welcome="Welcome" data-fade-in-first></div>
+  </main>
+
+  <!-- Walkthrough animation (markup + timeline). -->
+  <script src="./walkthrough.js"></script>
+</body>
+</html>

@@ -452,7 +452,7 @@
       </label>
       <p class="hint">
         Records <strong>every</strong> LLM request and response (raw JSON), every query sent to your
-        data sources along with the rows returned, and every Viz Page builder round — into the local
+        data sources along with the rows returned, and every Dashboard builder round — into the local
         database (<code>diagnostic_log</code> table). Takes effect immediately. Use while
         troubleshooting; it can grow quickly.
       </p>

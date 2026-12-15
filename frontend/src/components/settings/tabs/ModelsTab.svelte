@@ -15,7 +15,8 @@
     model: '',
     baseURL: '',
     apiKey: '',
-    maxTokens: 0
+    maxTokens: 0,
+    reasoningEffort: ''
   })
   let showLLMDetail = $state(false)
   let isNewLLM = $state(false)
@@ -30,10 +31,10 @@
     }
     try {
       if (isNewLLM) {
-        await CreateLLMProvider(llmForm.name, llmForm.provider, llmForm.model, llmForm.baseURL, llmForm.apiKey, llmForm.maxTokens || 0)
+        await CreateLLMProvider(llmForm.name, llmForm.provider, llmForm.model, llmForm.baseURL, llmForm.apiKey, llmForm.maxTokens || 0, llmForm.reasoningEffort || '')
         llmStatus = 'Provider created successfully'
       } else if (editingLLMProvider) {
-        await UpdateLLMProvider(editingLLMProvider.id, llmForm.name, llmForm.model, llmForm.baseURL, llmForm.apiKey, llmForm.maxTokens || 0)
+        await UpdateLLMProvider(editingLLMProvider.id, llmForm.name, llmForm.model, llmForm.baseURL, llmForm.apiKey, llmForm.maxTokens || 0, llmForm.reasoningEffort || '')
         llmStatus = 'Provider updated successfully'
       }
       closeLLMDetail()
@@ -44,7 +45,7 @@
   }
 
   function startNewLLM() {
-    llmForm = { name: '', provider: 'openai', model: '', baseURL: '', apiKey: '', maxTokens: 0 }
+    llmForm = { name: '', provider: 'openai', model: '', baseURL: '', apiKey: '', maxTokens: 0, reasoningEffort: '' }
     isNewLLM = true
     editingLLMProvider = null
     showLLMDetail = true
@@ -58,7 +59,8 @@
       model: provider.model || '',
       baseURL: provider.baseURL || '',
       apiKey: '',
-      maxTokens: provider.maxTokens || 0
+      maxTokens: provider.maxTokens || 0,
+      reasoningEffort: provider.reasoningEffort || ''
     }
     isNewLLM = false
     editingLLMProvider = provider
@@ -160,6 +162,20 @@
                 <span class="field-hint warning">⚠ Could not determine model's token limit.</span>
               {/if}
             </div>
+            {#if llmForm.provider === 'openai'}
+              <div class="form-group">
+                <label for="llm-reasoning">Reasoning Effort</label>
+                <select id="llm-reasoning" bind:value={llmForm.reasoningEffort}>
+                  <option value="">Auto (provider default)</option>
+                  <option value="none">None (turn thinking off)</option>
+                  <option value="minimal">Minimal</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+                <span class="field-hint">For reasoning models (GLM, DeepSeek, o-series). Lower values stop the model spending its whole output budget on hidden thinking.</span>
+              </div>
+            {/if}
             <div class="form-group">
               <label for="llm-base-url">Base URL (optional)</label>
               <input type="text" id="llm-base-url" bind:value={llmForm.baseURL} placeholder="https://api.openai.com" />
@@ -191,7 +207,7 @@
     <p class="section-desc">Configure your LLM providers (OpenAI, Anthropic, Ollama, etc.)</p>
     <div class="safety-hint">The models you configure will have access to the databases you configure.</div>
 
-    <div class="providers-list-header">
+    <div class="settings-header-row">
       <button class="btn btn-primary" onclick={startNewLLM}>+ Add Provider</button>
     </div>
 
@@ -216,6 +232,9 @@
               <div class="provider-details">
                 <span class="detail">Model: {provider.model || 'N/A'}</span>
                 <span class="detail">Max tokens: {provider.maxTokens || 2000}{#if provider.modelMaxTokens > 0} (model max: {provider.modelMaxTokens}){/if}{#if provider.contextWindow > 0} (context: {provider.contextWindow}){/if}</span>
+                {#if provider.reasoningEffort}
+                  <span class="detail">Reasoning: {provider.reasoningEffort}</span>
+                {/if}
                 {#if provider.is_default}
                   <span class="badge default">Default</span>
                 {/if}
