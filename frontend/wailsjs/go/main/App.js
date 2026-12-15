@@ -174,6 +174,10 @@ export function GetAppVersion() {
   return window['go']['main']['App']['GetAppVersion']();
 }
 
+export function GetConversationMarkdown(arg1) {
+  return window['go']['main']['App']['GetConversationMarkdown'](arg1);
+}
+
 export function GetConversationMessages(arg1) {
   return window['go']['main']['App']['GetConversationMessages'](arg1);
 }

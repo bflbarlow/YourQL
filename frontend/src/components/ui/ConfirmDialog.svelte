@@ -58,11 +58,11 @@
   }
   .btn-cancel:hover { background: var(--border-primary); }
   .btn-confirm {
-    background: var(--color-accent);
-    color: #ffffff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border: none;
   }
-  .btn-confirm:hover:not(:disabled) { background: var(--color-accent-hover); }
+  .btn-confirm:hover:not(:disabled) { background: var(--accent-fill-hover); }
   .btn-confirm.danger {
     background: var(--color-danger);
     color: white;

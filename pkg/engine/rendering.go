@@ -98,12 +98,12 @@ func FormatResults(result *QueryResult) string {
 
 // AssistantResponse holds the structured data for an assistant message.
 type AssistantResponse struct {
-	Explanation     string
+	Explanation     string // assistant prose — the "response", shown above the results
 	SQL             string
 	Result          *QueryResult
 	ExplorationHTML string
 	Summary         *string
-	HasChart        bool // when true, table is collapsed behind a "View Raw Data" expander
+	HasChart        bool // when true the chart is the primary answer; the summary moves into the expander
 }
 
 // mdRenderer is a shared stateless markdown renderer.
@@ -129,51 +129,130 @@ func RenderMarkdown(text string) string {
 	return string(markdown.ToHTML([]byte(text), p, mdRenderer))
 }
 
+// markdownBlock renders markdown text as an HTML block. When the input isn't
+// markdown/HTML (it renders to nothing), it falls back to a <pre> wrapper so
+// the raw characters are preserved verbatim.
+func markdownBlock(text string) string {
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	h := RenderMarkdown(text)
+	if strings.TrimSpace(StripHTMLTags(h)) == "" {
+		h = fmt.Sprintf("<pre style=\"white-space:pre-wrap; font-family:inherit;\">%s</pre>", html.EscapeString(text))
+	}
+	return fmt.Sprintf("<div class=\"markdown-content\">%s</div>", h)
+}
+
+// collapsible wraps body in the shared "View details" expander used for the raw
+// results and any intermediate steps, so the response itself keeps focus.
+func collapsible(label, body string) string {
+	return fmt.Sprintf(
+		"<details class=\"results-details\" style=\"margin-top:0.5rem;\">"+
+			"<summary style=\"cursor:pointer; color:var(--text-secondary); font-size:0.85rem; padding:4px 8px; background:var(--bg-secondary); border-radius:4px; display:inline-block;\">%s</summary>"+
+			"<div style=\"margin-top:0.5rem;\">%s</div></details>",
+		label, body)
+}
+
 // ToHTML renders the assistant response as HTML.
+//
+// The user reads the "response" first — the summary when summarization is on,
+// otherwise the assistant's own prose. Below it comes the results table itself
+// (the data is the answer, so it stays visible). Everything that is *chrome*
+// rather than data — the SQL/CSV toolbar and any intermediate exploration steps
+// — is tucked behind a single "View details" expander so it stays one click
+// away without competing with the answer.
+//
+// A chart is the primary answer for chart responses, so the summary moves
+// inside the expander alongside the data it describes; see
+// documentation/issues/SUMMARIZE_DATA_VIZ_CONFLICT.md.
 func (r *AssistantResponse) ToHTML() string {
 	var sb strings.Builder
-	summaryHTML := ""
-	if r.Summary != nil && *r.Summary != "" {
-		summaryHTML = fmt.Sprintf("<div class=\"markdown-content\">%s</div>\n", RenderMarkdown(*r.Summary))
-		if !r.HasChart {
-			sb.WriteString(summaryHTML)
+
+	hasSummary := r.Summary != nil && *r.Summary != ""
+	hasText := !hasSummary && strings.TrimSpace(r.Explanation) != ""
+
+	// Summary-with-chart stays inside the expander; everything else the user
+	// should read first goes above it.
+	var above, inside string
+	switch {
+	case hasSummary && r.HasChart:
+		inside = markdownBlock(*r.Summary)
+	case hasSummary:
+		above = markdownBlock(*r.Summary)
+	case hasText:
+		above = markdownBlock(r.Explanation)
+	}
+	sb.WriteString(above)
+
+	if r.Result == nil {
+		// Prose-only response (the respond path): at most an exploration trace
+		// to keep out of the way.
+		if r.ExplorationHTML != "" {
+			sb.WriteString(collapsible("View details", r.ExplorationHTML))
 		}
+		return sb.String()
 	}
-	if r.Result != nil {
-		hasSummary := r.Summary != nil && *r.Summary != ""
-		if hasSummary || r.HasChart {
-			label := "View Raw Data"
-			detailsStyle := "margin-top:0;"
-			summaryStyle := "cursor:pointer; color:var(--text-secondary); font-size:0.85rem; padding:6px 1rem 8px; display:block;"
-			divStyle := "margin-top:0;"
-			if hasSummary {
-				label = "View raw results"
-				detailsStyle = "margin-top:0.5rem;"
-				summaryStyle = "cursor:pointer; color:var(--text-secondary); font-size:0.85rem; padding:4px 8px; background:var(--bg-secondary); border-radius:4px; display:inline-block;"
-				divStyle = "margin-top:0.5rem;"
-			}
-			sb.WriteString(fmt.Sprintf("<details class=\"results-details\" style=\"%s\"><summary style=\"%s\">%s (%d rows)</summary><div style=\"%s\">", detailsStyle, summaryStyle, label, r.Result.RowCount, divStyle))
-			if r.HasChart && r.Summary != nil && *r.Summary != "" {
-				sb.WriteString(summaryHTML)
-			}
-			sb.WriteString(FormatResultsHTML(r.Result, r.SQL))
-			sb.WriteString("</div></details>")
-		} else {
-			sb.WriteString(FormatResultsHTML(r.Result, r.SQL))
+
+	if r.Result.RowCount == 0 {
+		sb.WriteString(inside)
+		sb.WriteString("<p>No rows returned.</p>")
+		if r.ExplorationHTML != "" {
+			sb.WriteString(collapsible("View details", r.ExplorationHTML))
 		}
+		return sb.String()
 	}
-	if r.ExplorationHTML != "" {
-		sb.WriteString(r.ExplorationHTML)
-	}
+
+	// The results table is the answer's data, so it stays visible; the toolbar
+	// and any intermediate steps are chrome, so they share one expander. This
+	// holds even when the table is all there is, so every response reads the
+	// same way. The whole thing stays inside .results-card so the toolbar's
+	// SQL/CSV handlers keep finding the table via closest('.results-card').
+	sb.WriteString(`<div class="results-card" style="margin:0.5rem 0;">`)
+	sb.WriteString(formatResultsTableHTML(r.Result, r.SQL))
+	sb.WriteString(collapsible(
+		fmt.Sprintf("View details (%d rows)", r.Result.RowCount),
+		inside+formatResultsToolbarHTML(r.Result, r.SQL)+r.ExplorationHTML))
+	sb.WriteString(`</div>`)
 	return sb.String()
 }
 
-// FormatResultsHTML converts QueryResult into an HTML table.
+// FormatResultsHTML converts QueryResult into a full results card — the
+// toolbar and the table, in their shared .results-card wrapper.
 func FormatResultsHTML(result *QueryResult, sqlQuery string) string {
 	if result.RowCount == 0 {
 		return "<p>No rows returned.</p>"
 	}
+	return `<div class="results-card" style="margin:0.5rem 0;">` +
+		formatResultsToolbarHTML(result, sqlQuery) +
+		formatResultsTableHTML(result, sqlQuery) +
+		`</div>`
+}
 
+// formatResultsToolbarHTML renders the results toolbar: the row count, the SQL
+// toggle (with its popover) and the CSV export button. This is chrome rather
+// than data, so ToHTML tucks it behind the "View details" expander.
+func formatResultsToolbarHTML(result *QueryResult, sqlQuery string) string {
+	hash := sqlQueryHash(sqlQuery)
+
+	var sb strings.Builder
+
+	sb.WriteString(`<div class="results-toolbar" style="display:flex; align-items:center; gap:0.5rem; padding:6px 10px; background:var(--bg-surface); border:1px solid var(--border-primary); border-radius:6px; margin-bottom:0.5rem; flex-wrap:wrap;">`)
+
+	sb.WriteString(fmt.Sprintf(`<span class="row-count" style="font-size:0.85rem; color:var(--text-secondary); font-weight:500;">%d row(s)</span>`, result.RowCount))
+
+	sb.WriteString(fmt.Sprintf(`<span class="sql-toggle" style="font-size:0.8rem; color:var(--text-secondary);"><button class="sql-toggle-btn" onclick="toggleSQLSection(this, 'sql-popover-%d')" style="cursor:pointer; padding:2px 8px; background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:4px; font-size:0.75rem; color:var(--text-secondary); user-select:none;">SQL</button></span>`, hash))
+
+	sb.WriteString(fmt.Sprintf(`<button class="csv-btn" onclick="exportCSV(this, %d)" style="font-size:0.8rem; padding:4px 10px; border:1px solid var(--border-primary); border-radius:4px; background:var(--bg-primary); cursor:pointer; color:var(--text-secondary);">↓ CSV</button>`, result.RowCount))
+
+	sb.WriteString(fmt.Sprintf(`<div id="sql-popover-%d" style="display:none; width:100%%; margin-top:0.5rem; padding:0.75rem 1rem; background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:6px;"><pre style="margin:0; padding:0; font-size:0.8rem; overflow-x:auto;"><code id="sql-code-%d">%s</code></pre><button class="copy-sql-btn" onclick="copySQL('sql-code-%d')" style="margin:0.5rem 0 0 0; font-size:0.75rem; padding:4px 10px; border:1px solid var(--border-primary); border-radius:4px; background:var(--bg-primary); cursor:pointer; color:var(--text-secondary);">Copy</button></div>`, hash, hash, html.EscapeString(sqlQuery), hash))
+	sb.WriteString(`</div>`)
+	return sb.String()
+}
+
+// formatResultsTableHTML renders the results table (with its "show all rows"
+// control) inside a .table-container. This is the answer's data, so ToHTML
+// keeps it visible rather than collapsing it.
+func formatResultsTableHTML(result *QueryResult, sqlQuery string) string {
 	humanizedCols := make([]string, len(result.Columns))
 	for i, col := range result.Columns {
 		humanizedCols[i] = HumanizeColumnName(col)
@@ -186,19 +265,6 @@ func FormatResultsHTML(result *QueryResult, sqlQuery string) string {
 	hasMore := totalRows > visibleRows
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("<div class=\"results-card\" style=\"margin:0.5rem 0;\">"))
-
-	sb.WriteString(`<div class="results-toolbar" style="display:flex; align-items:center; gap:0.5rem; padding:6px 10px; background:var(--bg-surface); border:1px solid var(--border-primary); border-radius:6px; margin-bottom:0.5rem; flex-wrap:wrap;">`)
-
-	sb.WriteString(fmt.Sprintf(`<span class="row-count" style="font-size:0.85rem; color:var(--text-secondary); font-weight:500;">%d row(s)</span>`, result.RowCount))
-
-	sb.WriteString(fmt.Sprintf(`<span class="sql-toggle" style="font-size:0.8rem; color:var(--text-secondary);"><button class="sql-toggle-btn" onclick="toggleSQLSection(this, 'sql-popover-%d')" style="cursor:pointer; padding:2px 8px; background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:4px; font-size:0.75rem; color:var(--text-secondary); user-select:none;">SQL</button></span>`, hash))
-
-	sb.WriteString(fmt.Sprintf(`<button class="csv-btn" onclick="exportCSV(this, %d)" style="font-size:0.8rem; padding:4px 10px; border:1px solid var(--border-primary); border-radius:4px; background:var(--bg-primary); cursor:pointer; color:var(--text-secondary);">↓ CSV</button>`, result.RowCount))
-
-	sb.WriteString(fmt.Sprintf(`<div id="sql-popover-%d" style="display:none; width:100%%; margin-top:0.5rem; padding:0.75rem 1rem; background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:6px;"><pre style="margin:0; padding:0; font-size:0.8rem; overflow-x:auto;"><code id="sql-code-%d">%s</code></pre><button class="copy-sql-btn" onclick="copySQL('sql-code-%d')" style="margin:0.5rem 0 0 0; font-size:0.75rem; padding:4px 10px; border:1px solid var(--border-primary); border-radius:4px; background:var(--bg-primary); cursor:pointer; color:var(--text-secondary);">Copy</button></div>`, hash, hash, html.EscapeString(sqlQuery), hash))
-	sb.WriteString(`</div>`)
-
 	sb.WriteString(`<div class="table-container" style="overflow-x: auto;">`)
 	dataJSON, _ := json.Marshal(map[string]interface{}{
 		"columns": result.Columns,

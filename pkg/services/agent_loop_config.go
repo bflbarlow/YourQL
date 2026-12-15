@@ -15,7 +15,7 @@ var agentLoopDefaults = map[string]string{
 	// -----------------------------------------------------------------------
 	"tool.query_database.description":                       "Execute a read-only SELECT query against the connected database. Use this when the user's question requires querying data.",
 	"tool.query_database.params.sql.description":            "A valid SELECT SQL query. Must be read-only. Always include a LIMIT clause.",
-	"tool.query_database.params.is_exploration.description": "Set to true for behind-the-scenes queries the user should NOT see. These are your investigative tools — use them to understand the data, test assumptions, and gather context before committing to a final answer. Set to false ONLY for the single final query whose results should be shown to the user. Once you deliver a final query (is_exploration: false), you cannot run any more queries — use respond_to_user to explain your findings.",
+	"tool.query_database.params.is_exploration.description": "Set to true for behind-the-scenes queries the user should NOT see. These are your investigative tools — use them to understand the data, test assumptions, and gather context before committing to a final answer. Set to false ONLY for the single user-visible query in this answer. After that final query (is_exploration: false), you may only call respond_to_user or render_chart for the rest of THIS answer. This limit is per-answer only — each new user message starts a fresh run with a full exploration budget, and you may query again.",
 	"tool.query_database.params.reasoning.description":      "Optional. Brief internal reasoning about why this query answers the question. This is NOT shown to the user — it exists only to improve query quality via chain-of-thought. Keep it short. Omit if not needed.",
 	"tool.respond_to_user.description":                      "Provide a direct response to the user. Use this on its own for non-query answers, or alongside query_database to introduce, summarize, or add context to results. When presenting data that may need interpretation — trends, outliers, complex relationships, edge cases — include a brief analysis to help the user understand what the results mean, not just what they contain. Users appreciate when their data comes with an explanation — even a single sentence of context makes the experience feel more personal. If you're unsure whether to include commentary with a query result, err on the side of adding it. Also use this tool to ask targeted questions whenever you are uncertain — gaining confidence before your final answer matters more than answering quickly.",
 	"tool.respond_to_user.params.text.description":          "The response text. Use markdown formatting for structure.",
@@ -46,7 +46,7 @@ var agentLoopDefaults = map[string]string{
 	"safety.footer":          "- All modes: read-only only — no DML/DDL under any circumstances\n",
 	"safety.footer_rounds":   "- You may run at most %d exploration queries total — each query_database call counts against this budget, regardless of how you spread them across rounds. Plan your queries to make each one count. Do not ask the user to change these limits.\n",
 	"safety.footer_rejected": "- If an exploration query is rejected by safety mode, adapt within constraints OR use respond_to_user to tell the user what you cannot do. NEVER switch to is_exploration: false just to bypass safety — those queries surface to the user.\n",
-	"safety.oneshot":         "- ONE-SHOT RULE: Once you deliver a final query (is_exploration: false), your database session closes immediately. You may ONLY call respond_to_user or render_chart after that — no more queries of any kind.\n\n",
+	"safety.oneshot":         "- ONE-SHOT RULE (applies to the current answer only): once you deliver a final query (is_exploration: false), you may only call respond_to_user or render_chart for the rest of THIS answer — no more queries until the user sends a new message. There is no persistent database session: every new user message is a new, independent run with a full exploration budget, and you may query again.\n\n",
 
 	// -----------------------------------------------------------------------
 	// Chart Guidance (Phase 2)
@@ -67,7 +67,7 @@ var agentLoopDefaults = map[string]string{
 	"response.parse_error":                        "Error parsing arguments: %v. Please retry with valid, complete JSON arguments.",
 	"response.exploration_exhausted":              "Exploration budget exhausted. If you are completely confident in your answer, produce a final query_database call (is_exploration: false). If you are uncertain about any part of it, ask the user a targeted question via respond_to_user instead.",
 	"response.safety_rejected":                    "Exploration query rejected: %s. Please revise it to comply with safety constraints.",
-	"response.oneshot_violation":                  "Final result already delivered. Use respond_to_user if you need to explain limitations or next steps, or render_chart if the user requested a visualization.",
+	"response.oneshot_violation":                  "Final result already delivered for this answer. Use respond_to_user if you need to explain limitations or next steps, or render_chart if the user requested a visualization. (A new user message starts a fresh run in which you may query again.)",
 	"response.unknown_tool":                       "Unknown tool: %s",
 	"response.render_chart_no_pending":            "render_chart failed: no pending query result to attach a chart to. Call query_database (is_exploration: false) first, then call render_chart in the SAME response (batch them as two tool calls).",
 	"response.render_chart_parse_error":           "render_chart failed: error parsing arguments: %v.",
@@ -235,7 +235,7 @@ func AgentLoopConfigFields() []AgentLoopConfigField {
 		{Key: "safety.moderate.rules", Section: "safety", Label: "Safety — Moderate mode rules", Description: "The allowed/blocked rules for moderate exploration mode. Changing this does NOT change Go-side enforcement."},
 		{Key: "safety.relaxed.rules", Section: "safety", Label: "Safety — Relaxed mode rules", Description: "The allowed/blocked rules for relaxed exploration mode. Changing this does NOT change Go-side enforcement."},
 		{Key: "safety.footer", Section: "safety", Label: "Safety — Footer (read-only reminder)", Description: "The 'all modes: read-only only' reminder. Displayed after the mode-specific rules."},
-		{Key: "safety.oneshot", Section: "safety", Label: "Safety — One-shot rule", Description: "The one-shot finality rule — tells the model it cannot run more queries after delivering a final result."},
+		{Key: "safety.oneshot", Section: "safety", Label: "Safety — One-shot rule", Description: "The one-shot finality rule — tells the model it cannot run more queries for the rest of the current answer after delivering a final result (each new user message starts a fresh run)."},
 
 		// Chart Guidance
 		{Key: "charts.intro", Section: "charts", Label: "Charts — Section heading", Description: "The ## Charts heading and intro text about when to use render_chart."},

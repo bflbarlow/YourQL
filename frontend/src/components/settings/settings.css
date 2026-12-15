@@ -171,13 +171,13 @@ h3 {
 }
 
 .btn-primary {
-  background: var(--color-accent);
-  color: #ffffff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 .btn-primary:hover {
-  background: var(--color-accent-hover);
+  background: var(--accent-fill-hover);
 }
 
 .btn-secondary {
@@ -678,13 +678,13 @@ h3 {
 }
 
 .sort-btn.active {
-  background: var(--color-accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   border-color: var(--color-accent);
 }
 
 .sort-btn.active:hover {
-  background: var(--color-accent-hover);
+  background: var(--accent-fill-hover);
 }
 
 .schema-preview .loading {
@@ -829,8 +829,8 @@ h3 {
 }
 
 .pk-badge {
-  background: var(--color-accent);
-  color: #fff;
+  background: var(--accent-fill);
+  color: var(--on-accent);
   font-size: var(--font-2xs);
   padding: 1px var(--space-xs);
   border-radius: var(--radius-md);

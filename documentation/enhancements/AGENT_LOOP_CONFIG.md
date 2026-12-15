@@ -112,7 +112,7 @@ allowed during exploration (`agentic_loop.go:619–638`).
 | Moderate mode rules | `"- Allowed: everything in strict, plus single-table JOIN, GROUP BY, ORDER BY\n- Blocked: subqueries, UNION, multi-table JOINs\n"` |
 | Relaxed mode rules | `"- Allowed: everything in moderate, plus subqueries and UNION\n- Blocked: INSERT, UPDATE, DELETE, DROP, ALTER, TRUNCATE, and other DML/DDL\n"` |
 | All-modes footer | `"- All modes: read-only only — no DML/DDL under any circumstances\n- You have up to %d exploration round(s) before being forced to produce a final query.\n- If an exploration query is rejected by safety mode, adapt within constraints OR use respond_to_user to tell the user what you cannot do..."` |
-| One-shot rule | `"- ONE-SHOT RULE: Once you deliver a final query (is_exploration: false), your database session closes immediately. You may ONLY call respond_to_user or render_chart after that — no more queries of any kind.\n\n"` |
+| One-shot rule | `"- ONE-SHOT RULE (applies to the current answer only): once you deliver a final query (is_exploration: false), you may only call respond_to_user or render_chart for the rest of THIS answer — no more queries until the user sends a new message. There is no persistent database session: every new user message is a new, independent run with a full exploration budget, and you may query again.\n\n"` |
 
 ### 2.4 System Prompt — Chart Guidance
 

@@ -864,6 +864,25 @@ func (a *App) ExportConversationMarkdown(conversationID uint) string {
 	return ""
 }
 
+// GetConversationMarkdown renders the conversation as Markdown and returns it
+// without touching the filesystem. "Send to Benjamin" (ExportMenu.svelte) uses
+// it to build the body of the outgoing mail, so the text matches Export as
+// Markdown exactly.
+func (a *App) GetConversationMarkdown(conversationID uint) (string, error) {
+	conv, err := services.GetConversationByID(conversationID)
+	if err != nil {
+		return "", err
+	}
+	messages, err := services.GetConversationMessages(conversationID)
+	if err != nil {
+		return "", err
+	}
+
+	providerName, dataSourceName := resolveExportNames(conv)
+
+	return services.BuildConversationMarkdown(conv, messages, providerName, dataSourceName), nil
+}
+
 // resolveExportNames looks up the display names for the conversation's LLM
 // provider and data source. Both fields are optional; returns empty strings
 // for nil IDs.
@@ -1010,7 +1029,7 @@ func (a *App) GetGeneralSettings() GeneralSettings {
 		AppName:            "YourQL",
 		AppVersion:         appVersion,
 		DefaultLLMProvider: "openai",
-		Theme:              "system",
+		Theme:              "light",
 		Accent:             "#0288d1",
 		Scale:              "medium",
 		Language:           "en",

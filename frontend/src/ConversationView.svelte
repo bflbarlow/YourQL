@@ -597,15 +597,15 @@
 
   .show-all-btn {
     padding: var(--space-xs) var(--space-xl);
-    background: var(--color-accent);
-    color: #ffffff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border: none;
     border-radius: var(--radius-md);
     font-size: var(--font-sm);
     cursor: pointer;
     transition: background 0.2s ease;
   }
-  .show-all-btn:hover { background: var(--color-accent-hover); }
+  .show-all-btn:hover { background: var(--accent-fill-hover); }
 
   .message {
     margin-bottom: var(--space-4xl);
@@ -616,11 +616,18 @@
   .message.user { align-items: flex-end; }
   .message.assistant { align-items: flex-start; }
 
-  .message-content { max-width: var(--content-max-width); width: 100%; }
+  /* Bubbles grow with a wide Discussion. Up to roughly 1⅔× the reading column
+     the fixed --content-max-width still wins; past that the bubble takes 60% of
+     the pane, so long answers (and their result tables) get the extra room
+     instead of sitting in a narrow strip on a wide screen. */
+  .message-content {
+    width: 100%;
+    max-width: max(var(--content-max-width), 60%);
+  }
 
   .user-message {
-    background: var(--color-accent);
-    color: #ffffff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     padding: var(--space-xl) var(--space-3xl);
     border-radius: var(--radius-md);
     font-size: var(--font-md);
@@ -803,8 +810,8 @@
   .message-input-wrapper textarea::placeholder { color: var(--text-tertiary); }
 
   .send-btn {
-    background: var(--color-accent);
-    color: #ffffff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border: none;
     border-radius: var(--radius-md);
     width: 2.75rem; height: 2.75rem;
@@ -815,7 +822,7 @@
     transition: all 0.2s ease;
     flex-shrink: 0;
   }
-  .send-btn:hover:not(:disabled) { background: var(--color-accent-hover); }
+  .send-btn:hover:not(:disabled) { background: var(--accent-fill-hover); }
   .send-btn:disabled { opacity: 0.6; cursor: not-allowed; }
 
   .cancel-btn {
@@ -973,8 +980,8 @@
     .conversation-view { height: auto; overflow: visible; }
     .messages-container { overflow: visible; padding: 0; }
     .assistant-message { background: var(--bg-primary); border: 1px solid var(--border-primary); }
-    .user-message { background: var(--color-accent-print, #0288d1); color: #fff; }
-    :global(.results-details[open] .table-container) { max-height: none; overflow: visible; }
+    .user-message { background: var(--accent-fill, #0288d1); color: var(--on-accent, #fff); }
+    :global(.results-card .table-container) { max-height: none; overflow: visible; }
     :global(.results-card .collapsed-row) { display: table-row !important; }
   }
 </style>

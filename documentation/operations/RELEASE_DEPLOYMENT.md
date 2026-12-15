@@ -1,7 +1,7 @@
 # YourQL — Release & Deployment Guide
 
 > **Version:** 0.4.8  
-> **Last updated:** 2026-12-13
+> **Last updated:** 2026-12-15
 
 > **Note (v0.4.8):** Per `AGENT_READ_FIRST.md` §3.8, `main.go`'s default
 > remains `"dev"` — never hardcode a real version there. The shipped version

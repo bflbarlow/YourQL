@@ -68,8 +68,8 @@
 
 /* Dark theme (lifted twice — lighter than the FOT default per request 2026-12-04) */
 [data-theme="dark"] {
-  --color-bg:            #222228;
-  --color-bg-subtle:     #2B2B32;
+  --color-bg:            #303030;
+  --color-bg-subtle:     #383838;
   --color-surface:       #303038;
   --color-border:        #45454E;
   --color-text:          #F2F2F3;
@@ -1077,7 +1077,10 @@ code {
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  background: var(--color-bg);
+  /* No background: the intro must sit on the exact same backdrop as the
+     chapters (the page's --color-bg *plus* the body wash). An opaque fill here
+     covers the wash and reads as a stark white block against the animation's
+     off-white. */
   opacity: 0;
   visibility: hidden;
   /* Fade out over .9s; drop visibility only once the fade ends. */
@@ -1087,6 +1090,12 @@ code {
   opacity: 1;
   visibility: visible;
   transition: opacity .9s ease;
+}
+/* While the intro is on screen, keep the stage itself empty so the word sits
+   alone on the page backdrop. (The opaque fill that used to do this also hid
+   the body wash, which is what made the intro look whiter than the chapters.) */
+.player-stage:has(.wt-welcome.is-shown) .player-scene {
+  visibility: hidden;
 }
 .player-stage .wt-welcome span {
   font-size: clamp(2.25rem, 7vw, 4.5rem);

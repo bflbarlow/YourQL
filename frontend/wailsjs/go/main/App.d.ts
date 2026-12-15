@@ -91,6 +91,8 @@ export function GetAppSetting(arg1:string):Promise<string>;
 
 export function GetAppVersion():Promise<string>;
 
+export function GetConversationMarkdown(arg1:number):Promise<string>;
+
 export function GetConversationMessages(arg1:number):Promise<Array<models.ConversationMessage>>;
 
 export function GetConversationSkillIDs(arg1:number):Promise<Array<number>>;

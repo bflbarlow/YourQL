@@ -219,6 +219,16 @@ request — further `query_database` calls are rejected, and only
 `respond_to_user` / `render_chart` remain available. This guarantees one
 answer bubble per user question (see `architecture/FINAL_MESSAGE.md` for the full design).
 
+> **Scope note (important):** the limit is **per request/answer**, not per
+> session — the loop is constructed fresh for every user message, so the model
+> may query again on the next turn. The system prompt used to describe this as
+> an absolute "your database session closes immediately … no more queries of any
+> kind" with no turn scope, and models generalized it into a permanent lockout,
+> refusing to query on later turns. The `is_exploration` parameter description
+> and `safety.oneshot` (`pkg/services/agent_loop_config.go`) now say "applies to
+> the current answer only" and state that each new user message is an
+> independent run. Keep that wording if you edit those strings.
+
 **Be conservative when modifying the loop's tool-response parsing and
 fallback text-response handling** (`pkg/engine/loop.go`, the plain-text-as-
 `respond_to_user` fallback path). It has been tuned across providers with

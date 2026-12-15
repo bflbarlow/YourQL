@@ -23,10 +23,15 @@ docker build --platform linux/amd64 --build-arg VERSION="$VERSION_TAG" -t yourql
 echo ""
 echo "=== Step 4: Extract AppImage ==="
 CID=$(docker create yourql-appimage)
-docker cp "$CID:/YourQL-x86_64.AppImage" "$OUTPUT/YourQL-x86_64.AppImage"
+# linuxdeploy names the output after the VERSION build arg, so discover the name
+# rather than hard-coding it.
+APPIMAGE=$(docker run --rm --entrypoint sh yourql-appimage -c 'ls -1 /*.AppImage | head -n1')
+NAME=$(basename "$APPIMAGE")
+docker cp "$CID:$APPIMAGE" "$OUTPUT/$NAME"
 docker rm "$CID" >/dev/null 2>&1
+chmod +x "$OUTPUT/$NAME"
 
 echo ""
-ls -lh "$OUTPUT/YourQL-x86_64.AppImage"
+ls -lh "$OUTPUT/$NAME"
 echo ""
-echo "Done! Run on Linux: chmod +x YourQL-x86_64.AppImage && ./YourQL-x86_64.AppImage"
+echo "Done! Run on Linux: chmod +x $NAME && ./$NAME"

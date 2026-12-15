@@ -3,94 +3,23 @@
 // SettingsView imports this module directly; no window.* globals.
 
 import { UpdateGeneralSettings } from "../../wailsjs/go/main/App.js";
+import {
+  deriveAccent,
+  darkenHsl,
+  lightenHsl,
+  normalizeHex,
+} from "./color.js";
 
 const THEME_KEY = "yourql-theme"; // 'light' | 'dark' | 'system'
 const ACCENT_KEY = "yourql-accent";
 const SCALE_KEY = "yourql-ui-scale";
-const DEFAULT_THEME_SELECTION = "system";
+const DEFAULT_THEME_SELECTION = "light";
 const DEFAULT_ACCENT = "#0288d1";
 
-// ==================== HSL helpers ====================
-function hexToHSL(hex) {
-  let r = 0,
-    g = 0,
-    b = 0;
-  hex = hex.replace("#", "");
-  if (hex.length === 3) {
-    r = parseInt(hex[0] + hex[0], 16) / 255;
-    g = parseInt(hex[1] + hex[1], 16) / 255;
-    b = parseInt(hex[2] + hex[2], 16) / 255;
-  } else {
-    r = parseInt(hex.substring(0, 2), 16) / 255;
-    g = parseInt(hex.substring(2, 4), 16) / 255;
-    b = parseInt(hex.substring(4, 6), 16) / 255;
-  }
-  const max = Math.max(r, g, b),
-    min = Math.min(r, g, b);
-  let h = 0,
-    s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    switch (max) {
-      case r:
-        h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-        break;
-      case g:
-        h = ((b - r) / d + 2) / 6;
-        break;
-      case b:
-        h = ((r - g) / d + 4) / 6;
-        break;
-    }
-  }
-  return { h, s, l };
-}
-
-function hslToHex(h, s, l) {
-  const hue2rgb = (p, q, t) => {
-    if (t < 0) t += 1;
-    if (t > 1) t -= 1;
-    if (t < 1 / 6) return p + (q - p) * 6 * t;
-    if (t < 1 / 2) return q;
-    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
-    return p;
-  };
-  if (s === 0) {
-    const v = Math.round(l * 255);
-    return "#" + [v, v, v].map((c) => c.toString(16).padStart(2, "0")).join("");
-  }
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const r = Math.round(hue2rgb(p, q, h + 1 / 3) * 255);
-  const g = Math.round(hue2rgb(p, q, h) * 255);
-  const b = Math.round(hue2rgb(p, q, h - 1 / 3) * 255);
-  return "#" + [r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("");
-}
-
-export function darken(hex, pct) {
-  const { h, s, l } = hexToHSL(hex);
-  return hslToHex(h, s, Math.max(0, l - pct / 100));
-}
-
-export function lighten(hex, pct) {
-  const { h, s, l } = hexToHSL(hex);
-  return hslToHex(h, s, Math.min(1, l + pct / 100));
-}
-
-function hexToRgba(hex, alpha) {
-  hex = hex.replace("#", "");
-  if (hex.length === 3)
-    hex = hex
-      .split("")
-      .map((c) => c + c)
-      .join("");
-  const r = parseInt(hex.substring(0, 2), 16);
-  const g = parseInt(hex.substring(2, 4), 16);
-  const b = parseInt(hex.substring(4, 6), 16);
-  return `rgba(${r},${g},${b},${alpha})`;
-}
+// ==================== Colour helpers ====================
+// All colour math now lives in ./color.js (pure + unit-testable). These two
+// names are re-exported so any older import path keeps working.
+export { darkenHsl as darken, lightenHsl as lighten };
 
 // ==================== Scale ====================
 // setScale applies the scale to the DOM and localStorage only (no DB write).
@@ -111,23 +40,29 @@ export function getScale() {
 }
 
 // ==================== Accent ====================
-export function applyAccent(hex) {
-  if (!/^#?([a-f\d]{3}){1,2}$/i.test(hex)) return;
-  if (hex.length === 4)
-    hex =
-      "#" +
-      hex
-        .slice(1)
-        .split("")
-        .map((c) => c + c)
-        .join("");
+// Push every accent token (ink + fill + on-accent) for a resolved theme.
+// The single place the DOM learns the accent's colours.
+export function applyAccentTokens(hex, resolved) {
+  const t = deriveAccent(hex, resolved === "dark" ? "dark" : "light");
   const root = document.documentElement;
-  root.style.setProperty("--color-accent", hex);
-  root.style.setProperty("--color-accent-hover", darken(hex, 10));
-  root.style.setProperty("--color-accent-light", hexToRgba(hex, 0.1));
-  root.style.setProperty("--color-accent-border", hexToRgba(hex, 0.3));
-  root.style.setProperty("--color-accent-print", hex);
-  localStorage.setItem(ACCENT_KEY, hex);
+  // Ink — accent as text / icon / border.
+  root.style.setProperty("--color-accent", t.ink);
+  root.style.setProperty("--color-accent-hover", t.inkHover);
+  root.style.setProperty("--color-accent-light", t.soft);
+  root.style.setProperty("--color-accent-border", t.border);
+  root.style.setProperty("--color-accent-print", t.print);
+  // Fill — accent as a solid background behind white text.
+  root.style.setProperty("--accent-fill", t.fill);
+  root.style.setProperty("--accent-fill-hover", t.fillHover);
+  root.style.setProperty("--on-accent", t.onAccent);
+  return t;
+}
+
+export function applyAccent(hex) {
+  const norm = normalizeHex(hex);
+  if (!norm) return;
+  localStorage.setItem(ACCENT_KEY, norm);
+  applyAccentTokens(norm, resolveTheme(getThemeSelection()));
 }
 
 export function getAccent() {
@@ -170,26 +105,8 @@ function notifyTheme(resolved) {
 
 export function applyResolvedTheme(resolved) {
   document.documentElement.setAttribute("data-theme", resolved);
-  // Re-apply accent so the dark-mode variant is correct.
-  const currentAccent = getAccent();
-  if (resolved === "dark") {
-    const lightened = lighten(currentAccent, 30);
-    document.documentElement.style.setProperty("--color-accent", lightened);
-    document.documentElement.style.setProperty(
-      "--color-accent-hover",
-      lighten(lightened, 10),
-    );
-    document.documentElement.style.setProperty(
-      "--color-accent-light",
-      hexToRgba(lightened, 0.15),
-    );
-    document.documentElement.style.setProperty(
-      "--color-accent-border",
-      hexToRgba(lightened, 0.4),
-    );
-  } else {
-    applyAccent(currentAccent);
-  }
+  // Re-derive the accent tokens for this theme (ink lift + fill contrast guard).
+  applyAccentTokens(getAccent(), resolved);
   notifyTheme(resolved);
 }
 
@@ -259,7 +176,7 @@ export async function initFromStorage(GetGeneralSettings) {
       UpdateGeneralSettings({ scale: localScale }).catch(() => {});
     }
 
-    const finalTheme = hasDBTheme ? dbTheme : localTheme || "system";
+    const finalTheme = hasDBTheme ? dbTheme : localTheme || "light";
     const finalAccent = hasDBAccent ? dbAccent : localAccent || DEFAULT_ACCENT;
     const finalScale = hasDBScale ? dbScale : localScale || "medium";
 

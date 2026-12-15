@@ -66,8 +66,8 @@
   justify-content: center;
 }
 .list-view .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-.list-view .btn-primary { background: var(--color-accent); color: #ffffff; }
-.list-view .btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
+.list-view .btn-primary { background: var(--accent-fill); color: var(--on-accent); }
+.list-view .btn-primary:hover:not(:disabled) { background: var(--accent-fill-hover); }
 
 /* Filter bar */
 .list-view .discussion-filters {

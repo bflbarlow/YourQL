@@ -10,6 +10,157 @@ This log uses the template defined in `AGENT_READ_FIRST.md` §4.4.
 
 <!-- Add new entries above this line -->
 
+## 2026-12-13 — Results layout revised: the table is shown, only the chrome collapses
+
+- **Change:** Reversal of the earlier "collapse everything" pass. The first pass
+  put the raw table, the SQL/CSV toolbar and the intermediate steps all behind a
+  single "View details (N rows)" expander — which hid the *data* the user asked
+  for. `AssistantResponse.ToHTML()` now renders the results **table visible**
+  directly beneath the response (summary or prose), and collapses only the
+  *chrome*: the `results-toolbar` (row count, SQL toggle + popover, ↓ CSV) and
+  any intermediate exploration steps — plus the chart summary, which per
+  `SUMMARIZE_DATA_VIZ_CONFLICT.md` still moves inside for chart answers.
+  `FormatResultsHTML` was split into `formatResultsToolbarHTML` +
+  `formatResultsTableHTML` (still composed by `FormatResultsHTML` for callers
+  that want the whole card); `ToHTML` composes the two itself, keeping both
+  inside the shared `.results-card` so `closest('.results-card')` keeps
+  resolving for the CSV button and the "show all rows" control.
+
+- **Fundamental goal impact:** **Serves it.** Answer visibility. Collapsing the
+  table treated the answer itself as "details"; the data is the deliverable and
+  belongs on screen, while the SQL/CSV chrome and the behind-the-scenes trace
+  are what belong one click away.
+
+- **Risk category(ies):** UX/Comfort, regression.
+
+- **Failure mode(s):**
+  1. **Toolbar handlers break** — the SQL toggle, CSV export and "show all
+     rows" button resolve their target via `closest('.results-card')` /
+     `.querySelector('.result-table')`. The card wrapper is preserved around
+     both halves, so both still resolve. Covered by
+     `tableOutsideDetails` + toolbar-in-expander assertions in
+     `pkg/engine/rendering_test.go`.
+  2. **Export/markdown ordering** — the HTML→markdown exporter strips
+     `results-toolbar`/`results-card`/`table-container` wrappers and renders the
+     table itself; it now sees the table outside the `<details>`, so it is
+     exported directly (previously via the details body). The `</details>`
+     summary blockquote moves above the table instead of below it.
+  3. **Chart answers** now show the underlying table beneath the chart; the
+     summary still moves inside the expander. Accepted — the chart stays the
+     primary answer and the data is available without a click.
+  4. **Existing conversations** keep their old (fully collapsed) HTML because
+     message markup is baked at creation time — only new messages change
+     (accepted; presentation-only).
+
+- **Reward:** The answer reads top-to-bottom as response → data → optional SQL
+  and tracing, with no click needed to see the rows.
+
+- **Mitigations:** Five focused tests in `pkg/engine/rendering_test.go`
+  (summary / prose / table-only / chart / respond-path), all asserting the table
+  renders outside the expander while the toolbar renders inside it.
+  `gofmt`/`go vet`/`go build` and `go test -count=1 ./...` green.
+
+- **Decision:** Proceed. Presentation-only; the table is the answer and is shown,
+  the chrome stays one click away.
+
+## 2026-12-13 — One-shot rule scoped to the current answer (fix: model refused to query on a later turn)
+
+- **Change:** The `query_database` one-shot rule was phrased as an absolute,
+  session-level lockout with no turn scope: the `is_exploration` parameter
+  description said *"Once you deliver a final query (is_exploration: false), you
+  cannot run any more queries"*, and `safety.oneshot` said *"…your database
+  session closes immediately… no more queries of any kind."* Because
+  `buildToolLlmMessages` replays prior turns' tool transcripts, each new user
+  message begins with the model looking at *its own* earlier
+  `query_database(is_exploration: false)` call — so the rule's precondition
+  looked already satisfied and the model concluded it was permanently locked
+  out. Observed live: *"My database session closed the moment I delivered that
+  final results table… the rules I operate under are one-shot… I'm locked out of
+  the database entirely."* Fix: scope both strings, and the
+  `response.oneshot_violation` correction message, to **the current answer**,
+  and state explicitly that each new user message is an independent run with a
+  fresh exploration budget. Strings edited in
+  `pkg/services/agent_loop_config.go`; example text in
+  `documentation/enhancements/AGENT_LOOP_CONFIG.md` and
+  `documentation/architecture/FINAL_MESSAGE.md` updated to match.
+
+- **Fundamental goal impact:** **Serves it.** Answer accuracy/trust. The engine
+  already permitted queries on every new turn — the model was self-censoring and
+  inventing a nonexistent "session". Correct, confident answers on follow-up
+  questions depend on removing that false constraint.
+
+- **Risk category(ies):** Prompt/behavior, correctness.
+
+- **Failure mode(s):**
+  1. **Weakened one-shot enforcement** — the rule still forbids a second
+     user-visible query *within* an answer, so per-answer finality is preserved;
+     only the misleading cross-turn implication is removed. Go-side enforcement
+     (`AgenticLoop.pendingFinal`, `loop.go`) is unchanged and still authoritative.
+  2. **Model now runs redundant queries** on follow-ups instead of answering from
+     context — bounded by the existing exploration budget; acceptable.
+  3. **Users who overrode the strings** keep their override (config precedence
+     unchanged); only the defaults changed.
+
+- **Reward:** The model will query the database for follow-up questions instead
+  of refusing with a fabricated "my session closed" rule; the constraint is
+  stated in the terms that are actually true (per answer, not per session).
+
+- **Mitigations:** Change is default-prompt text only; no runtime/schema change.
+  `gofmt`/`go vet`/`go build` and `go test -count=1 ./...` all green. The rule
+  and the violation message now agree on scope.
+
+- **Decision:** Proceed. Wording-only fix that removes a real, observed refusal
+  pattern while keeping the underlying one-shot guarantee intact.
+
+## 2026-12-13 — Results: response on top, raw details collapsed behind one "View details" expander
+
+- **Change:** `pkg/engine/rendering.go` `AssistantResponse.ToHTML()` used to
+  collapse the raw table only when a summary or a chart was present; a plain
+  query response rendered the table (with its SQL/CSV toolbar) fully expanded,
+  with the intermediate exploration steps below it. Now the **response** — the
+  summary when summarization is on, otherwise the assistant's own prose —
+  always renders first, and everything else (raw table + SQL/CSV toolbar +
+  intermediate steps) is tucked behind a single `<details class="results-details">`
+  labelled **"View details (N rows)"**. The prose is now rendered inside
+  `ToHTML()` (via the previously-unused `Explanation` field) instead of being
+  prepended by `emitQueryResultsDB`. When a chart is present the chart stays the
+  primary answer and the summary keeps moving inside the expander
+  (`SUMMARIZE_DATA_VIZ_CONFLICT.md`). Every result response collapses the same
+  way — a table-only reply (no summary, no prose, no chart) is hidden behind the
+  expander too, so all responses read identically — and the prose-only
+  *respond* path (`emitRespondDB`) now routes through the same expander so its
+  intermediate steps are hidden as well.
+
+- **Fundamental goal impact:** **Serves it.** Answer delivery/comfort only. No
+  change to SQL, prompts, or data. The response the user asked for now leads;
+  detail sits one click away instead of competing for attention.
+
+- **Risk category(ies):** UX/Comfort, regression.
+
+- **Failure mode(s):**
+  1. **Hiding the only content** — a table-only reply now renders as just the
+     "View details (N rows)" expander, with no answer text above it. Accepted
+     deliberately: the owner wants every response to read the same way and the
+     raw table/toolbar to stay out of the way; one click reveals it. Covered by
+     `TestToHTMLTableOnlyStillCollapsed`.
+  2. **Chart layout regression** — the chart still renders client-side above the
+     message HTML; the summary-in-expander path is unchanged. Covered by
+     `TestToHTMLChartMovesSummaryInside`.
+  3. **Existing conversations** keep their old (expanded) HTML because message
+     markup is baked at creation time — only new messages change (accepted;
+     presentation-only).
+
+- **Reward:** The bubble leads with the answer; the SQL/CSV buttons, raw rows
+  and intermediate steps no longer compete with it yet remain one click away.
+
+- **Mitigations:** Five focused tests in `pkg/engine/rendering_test.go`
+  (summary / prose / table-only / chart / respond-path). No schema or
+  data-source changes. Presentation-only; the HTML-stripping Markdown exporter
+  already understands `<details>`.
+
+- **Decision:** Proceed. Presentation-only; response-first ordering is the
+  desired hierarchy, applied uniformly to every response shape.
+
 ## 2026-12-12 — LLM streaming: idle watchdog replaces the absolute client timeout; builder retries a stalled round
 
 - **Change:** The four streaming LLM clients (`llm_openai.go`, `llm_anthropic.go`,

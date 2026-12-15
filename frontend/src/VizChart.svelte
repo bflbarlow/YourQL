@@ -12,14 +12,14 @@
     ? document.documentElement.getAttribute('data-theme') === 'dark'
     : false;
   Chart.defaults.color = startIsDark ? '#b0b0c0' : '#666666';
-  Chart.defaults.borderColor = startIsDark ? '#2e2e50' : '#e9ecef';
+  Chart.defaults.borderColor = startIsDark ? '#464646' : '#e9ecef';
   Chart.defaults.font.family = 'system-ui, -apple-system, sans-serif';
   Chart.defaults.font.size = 12;
 
   // Theme-aware Chart.js defaults — called by the theme-change handler
   function applyChartTheme(isDark) {
     Chart.defaults.color = isDark ? '#b0b0c0' : '#666666';
-    Chart.defaults.borderColor = isDark ? '#2e2e50' : '#e9ecef';
+    Chart.defaults.borderColor = isDark ? '#464646' : '#e9ecef';
   }
 
   let { config, standalone = true } = $props();

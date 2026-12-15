@@ -661,9 +661,12 @@ When `Summarize` is enabled and a final query produces results:
    summarization prompt.
 4. If summarization fails → a fallback note is displayed ("⚠️ Summary
    unavailable").
-5. If it succeeds → the summary markdown is rendered above the results table
-   (unless a chart is present, in which case it moves inside the collapsed
-   results block per `SUMMARIZE_DATA_VIZ_CONFLICT.md`).
+5. If it succeeds → the summary becomes the visible response, and the results
+   **table itself stays visible** beneath it; only the chrome around it (the
+   SQL/CSV toolbar, plus any intermediate steps) is collapsed behind a single
+   "View details (N rows)" expander. When a chart is present the chart is the
+   primary answer and the summary moves inside the expander per
+   `SUMMARIZE_DATA_VIZ_CONFLICT.md`.
 
 ---
 

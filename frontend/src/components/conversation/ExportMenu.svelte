@@ -1,8 +1,9 @@
 <script>
   // Export menu (extracted from ConversationView header).
-  import { FileDown, Printer, FileCode, FileText } from 'lucide-svelte'
+  import { FileDown, Printer, FileCode, FileText, Send } from 'lucide-svelte'
   import IconBtn from '../ui/IconBtn.svelte'
-  import { ExportConversationPDF, ExportConversationHTML, ExportConversationMarkdown } from '../../../wailsjs/go/main/App.js'
+  import { ExportConversationPDF, ExportConversationHTML, ExportConversationMarkdown, GetConversationMarkdown, GetAppVersion } from '../../../wailsjs/go/main/App.js'
+  import { BrowserOpenURL } from '../../../wailsjs/runtime/runtime.js'
 
   let { conversation = null } = $props()
 
@@ -45,6 +46,56 @@
     const err = await ExportConversationMarkdown(conversation.id)
     if (err) console.error('Markdown export failed:', err)
   }
+
+  // ── Send to Benjamin ─────────────────────────────────────────
+  const BENJAMIN_EMAIL = 'benjamin@yourquerylanguage.com'
+  const BENJAMIN_OPENER =
+    'Hi Benjamin,\n\nHere is a YourQL conversation I wanted to share with you.\n\n'
+
+  // mailto: URLs travel through the OS launcher, which Windows caps at 32,767
+  // characters, and percent-encoding expands a Markdown transcript (every space
+  // and newline grows), so the body is capped well below that ceiling. Longer
+  // conversations are truncated with a note; the user can still attach the full
+  // Export as Markdown file.
+  const MAX_BODY_CHARS = 16000
+
+  // Wails' BrowserOpenURL validates the URL before handing it to the OS launcher
+  // and rejects shell metacharacters — including the ones encodeURIComponent
+  // deliberately leaves alone ( ! ' ( ) * ~ ). Encode those too; mail clients
+  // decode them normally.
+  function encodeMailtoPart(value) {
+    return encodeURIComponent(value).replace(/[!'()*~]/g,
+      c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
+  }
+
+  async function handleSendToBenjamin() {
+    const title = conversation?.title || 'Untitled'
+
+    let transcript = ''
+    if (conversation?.id) {
+      try {
+        transcript = await GetConversationMarkdown(conversation.id)
+      } catch (e) {
+        console.error('Could not build the conversation transcript:', e)
+      }
+    }
+
+    let version = ''
+    try {
+      version = await GetAppVersion()
+    } catch { /* version is a nice-to-have */ }
+
+    let body = BENJAMIN_OPENER + transcript
+    if (body.length > MAX_BODY_CHARS) {
+      body = body.slice(0, MAX_BODY_CHARS) + '\n\n[...conversation truncated...]'
+    }
+    body += '\n\n---\nSent from YourQL' + (version ? ' ' + version : '')
+
+    const mailto = 'mailto:' + BENJAMIN_EMAIL +
+      '?subject=' + encodeMailtoPart('YourQL conversation: ' + title) +
+      '&body=' + encodeMailtoPart(body)
+    BrowserOpenURL(mailto)
+  }
 </script>
 
 <div class="export-btn-wrapper" bind:this={exportMenuEl}>
@@ -61,6 +112,11 @@
       </button>
       <button class="item" onclick={() => { open = false; handleExportMarkdown() }} type="button" role="menuitem">
         <FileText size={14} /><span>Export as Markdown</span>
+      </button>
+      <div class="sep"></div>
+      <button class="item" title="Email this conversation to benjamin@yourquerylanguage.com"
+              onclick={() => { open = false; handleSendToBenjamin() }} type="button" role="menuitem">
+        <Send size={14} /><span>Send to Benjamin</span>
       </button>
     </div>
   {/if}
@@ -99,4 +155,5 @@
     transition: background 0.15s ease;
   }
   .item:hover { background: var(--bg-secondary); }
+  .sep { height: 1px; background: var(--border-primary); margin: var(--space-xs) 0; }
 </style>

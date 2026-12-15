@@ -43,7 +43,9 @@ before the final analysis arrives. This happens because:
    this to the user." The safety mode defines *how complex* behind-the-scenes
    queries may be, not whether they can exist at all.
 4. **One surfaced query per answer.** Once the model delivers a
-   user-visible query result, the database session closes. No more queries.
+   user-visible query result, it may not run further queries *for the rest of
+   that answer*. There is no persistent session — a new user message starts a
+   fresh, independent run with a full exploration budget.
 5. **Honest degradation.** If the model can't complete its analysis within
    the exploration safety constraints, it tells the user so in the response —
    it does not silently switch to surfacing intermediate results.
@@ -108,8 +110,9 @@ this to the user in its final response — not silently switch to
 
 ### 3.3 One-Shot Finality
 
-**Rule:** As soon as the model surfaces a visible result to the user, the
-database session closes for this request. No more `query_database` calls.
+**Rule:** As soon as the model surfaces a visible result to the user, it may
+not make further `query_database` calls *within that same answer*. The limit is
+per-answer only; each new user message is a new, independent run.
 
 **Concrete behavior:**
 

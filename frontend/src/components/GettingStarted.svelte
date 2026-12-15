@@ -1,6 +1,6 @@
 <script>
   import { onDestroy } from 'svelte'
-  import { onThemeChange } from '../lib/theme.js'
+  import { onThemeChange, getThemeSelection, setThemeSelection } from '../lib/theme.js'
 
   // Full-screen Getting Started landing page.
   //
@@ -20,7 +20,14 @@
   }
 
   let theme = readAppTheme()
+  let themeSelection = getThemeSelection()
   let frame
+
+  // Three-way theme picker shown in the footer (Light / Dark / System).
+  function chooseTheme(sel) {
+    themeSelection = sel
+    setThemeSelection(sel)
+  }
 
   // Force the iframe's document to the app theme. Same-origin, so this is
   // safe; it also covers live theme switches made while the page is open.
@@ -70,6 +77,16 @@
   </div>
 
   <footer class="gs-bottom">
+    <div class="gs-theme" role="group" aria-label="Color theme">
+      {#each [['light', 'Light'], ['dark', 'Dark'], ['system', 'System']] as [sel, label]}
+        <button
+          class="gs-theme-btn {themeSelection === sel ? 'active' : ''}"
+          type="button"
+          aria-pressed={themeSelection === sel}
+          onclick={() => chooseTheme(sel)}
+        >{label}</button>
+      {/each}
+    </div>
     <button class="gs-cta" type="button" onclick={onDone}>Get started</button>
   </footer>
 </div>
@@ -121,14 +138,39 @@
   .gs-bottom {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
+    justify-content: space-between;
     gap: var(--space-5xl, 1.5rem);
     padding: var(--space-4xl, 1.25rem) var(--space-7xl, 2.5rem);
     border-top: 1px solid var(--border-primary);
   }
+  .gs-theme {
+    display: inline-flex;
+    gap: 0.15rem;
+    padding: 0.2rem;
+    background: var(--bg-tertiary);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-md);
+  }
+  .gs-theme-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-secondary);
+    padding: 0.4rem 0.95rem;
+    border-radius: calc(var(--radius-md) - 2px);
+    font-size: var(--text-body, 0.95rem);
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .gs-theme-btn:hover { color: var(--text-primary); }
+  .gs-theme-btn.active {
+    background: var(--color-accent-light);
+    color: var(--color-accent);
+    box-shadow: 0 1px 2px var(--shadow);
+  }
   .gs-cta {
-    background: var(--color-accent);
-    color: #fff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border: none;
     padding: var(--space-xl, 0.75rem) var(--space-6xl, 1.875rem);
     border-radius: var(--radius-md);
@@ -136,5 +178,5 @@
     font-weight: 600;
     cursor: pointer;
   }
-  .gs-cta:hover { background: var(--color-accent-hover); }
+  .gs-cta:hover { background: var(--accent-fill-hover); }
 </style>

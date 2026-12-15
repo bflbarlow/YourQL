@@ -415,8 +415,8 @@
   }
   .msg-limit-btn:hover { background: var(--bg-secondary); }
   .msg-limit-btn.active {
-    background: var(--color-accent);
-    color: #ffffff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
     border-color: var(--color-accent);
   }
   .limit-group input[type="number"] { flex: 1; width: auto; }

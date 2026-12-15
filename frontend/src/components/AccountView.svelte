@@ -207,7 +207,7 @@
     background: var(--bg-primary); color: var(--text-secondary); cursor: pointer; font-size: 0.85rem;
   }
   .btn:hover { background: var(--bg-secondary); }
-  .btn.primary { background: var(--color-accent); color: #fff; border-color: transparent; }
+  .btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
   .btn.primary:disabled { opacity: 0.5; cursor: default; }
   .btn.danger { color: #b00020; border-color: #b0002055; }
   .link { background: none; border: none; color: var(--color-accent); cursor: pointer; padding: 0; font-size: 0.85rem; }

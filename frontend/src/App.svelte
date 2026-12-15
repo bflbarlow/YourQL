@@ -1399,10 +1399,10 @@
   }
   .btn:disabled { opacity: 0.6; cursor: not-allowed; }
   .btn-primary {
-    background: var(--color-accent);
-    color: #ffffff;
+    background: var(--accent-fill);
+    color: var(--on-accent);
   }
-  .btn-primary:hover:not(:disabled) { background: var(--color-accent-hover); }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-fill-hover); }
   .btn-secondary {
     background: var(--bg-secondary);
     color: var(--text-secondary);

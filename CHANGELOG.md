@@ -11,7 +11,7 @@ shipped version is the git tag baked into the binary at build time
 
 ---
 
-## [0.4.8] — 2026-12-13
+## [0.4.8] — 2026-12-15
 
 The **Dashboards** release.
 
@@ -31,6 +31,11 @@ The **Dashboards** release.
   of how YourQL works (shown once).
 - **YourQL Online (preview)** — the Account page describes Online and shows a
   **Coming Soon** notice; sign-in is not yet available.
+- **Send to Benjamin** — the Discussion export menu opens your mail client with
+  the whole conversation already in the body, for sharing a chat that misbehaved
+  (or worked beautifully).
+- **Light / Dark / System on first launch** — the Getting Started page offers
+  the theme choice up front; **Light** is the default.
 
 ### Changed
 - The **Dashboards** list now shares the Discussions list styling.
@@ -39,6 +44,26 @@ The **Dashboards** release.
   fails fast.
 - The dashboard builder retries once on an empty model round, then aborts
   cleanly instead of hanging.
+- **Accent colours always stay readable.** The accent is split into an *ink*
+  role (text, icons, borders) and a *fill* role (solid buttons behind white
+  text). Fills are darkened automatically until white text clears WCAG AA in
+  both themes and ink is contrast-adjusted; Settings shows the resulting
+  contrast. Your chosen colour is stored unchanged — only the rendered shades
+  adapt.
+- **Answers read like answers.** The response (summary, or your own prose) comes
+  first and the results **table is shown** beneath it; the SQL/CSV toolbar and
+  the intermediate exploration steps tuck behind a single **View details**
+  expander.
+- **Dark mode uses the marketing site's neutral palette** (no blue cast), and
+  **code and SQL blocks are readable in light mode** instead of staying dark.
+- **Light is the default theme**, with a Light/Dark/System toggle on the
+  first-run page.
+- **Chat bubbles grow with a wide Discussion** — up to 60% of the pane on a
+  large screen, instead of a fixed 800 px.
+- **Settings tabs share one layout** — title, one-line description,
+  right-aligned action, then the list — and **General** now sits third.
+- The sidebar's selected-item highlight is square, matching the rest of the
+  chrome.
 - Refreshed README screenshots and project documentation for Dashboard/Online.
 
 ### Fixed
@@ -47,6 +72,16 @@ The **Dashboards** release.
 - Intermittent `SSE stream error: context deadline exceeded` on long streaming
   responses.
 - A model returning no output mid-build could stall the dashboard builder.
+- **Follow-up questions always get a fresh look at the data.** The one-shot rule
+  that stops a model running a second query *within a single answer* leaked into
+  the next message, so the model could refuse a new question ("my database
+  session closed"). It is now scoped to the current answer: every new message
+  starts with a full exploration budget.
+- **Getting Started fixes** — the walkthrough's app icon was missing, the
+  opening line sat on a stark white block instead of the animation's backdrop,
+  and its dark palette was out of date.
+- Printing or exporting a conversation no longer clips wide result tables.
+- AppImage build: Go toolchain bumped to 1.25.7 (internal).
 
 ---
 

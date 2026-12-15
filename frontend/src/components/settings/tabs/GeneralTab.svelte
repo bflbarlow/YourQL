@@ -8,6 +8,7 @@
     ExportDatabase
   } from '../../../../wailsjs/go/main/App.js'
   import { setThemeSelection, setAccent, applyScale, getScale, getThemeSelection, getAccent } from '../../../lib/theme.js'
+  import { deriveAccent, contrast, normalizeHex } from '../../../lib/color.js'
 
   let {
     minimalist = false,
@@ -61,19 +62,27 @@
     { hex: '#00695c', name: 'Teal' }
   ]
 
-  function hexToLuminance(hex) {
-    const r = parseInt(hex.slice(1, 3), 16) / 255
-    const g = parseInt(hex.slice(3, 5), 16) / 255
-    const b = parseInt(hex.slice(5, 7), 16) / 255
-    const linearize = (c) => c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)
-    return 0.2126 * linearize(r) + 0.7152 * linearize(g) + 0.0722 * linearize(b)
+  // The exact accent is used for text/icons; button backgrounds ("fills") are
+  // auto-adjusted so white text always meets WCAG AA. Mirror that here so the
+  // picker shows what users will actually get.
+  function fillColor(hex) {
+    const norm = normalizeHex(hex)
+    return norm ? deriveAccent(norm, 'light').fill : hex
   }
 
-  let accentLuminanceWarning = $derived(
-    currentAccent && hexToLuminance(currentAccent) > 0.55
-      ? '⚠ This color may have poor contrast on light backgrounds. Consider a darker shade.'
-      : ''
-  )
+  let accentInfo = $derived.by(() => {
+    const norm = normalizeHex(currentAccent)
+    if (!norm) return null
+    const light = deriveAccent(norm, 'light')
+    const dark = deriveAccent(norm, 'dark')
+    return {
+      fill: light.fill,
+      contrast: contrast(light.onAccent, light.fill),
+      adjusted: light.fill !== norm,
+      darkFill: dark.fill,
+      darkContrast: contrast(dark.onAccent, dark.fill),
+    }
+  })
 
   loadAgentLoopEnabled()
   loadDbSwitcherPrefs()
@@ -340,7 +349,7 @@
       {#each accentPresets as preset}
         <button
           class="accent-swatch {currentAccent === preset.hex ? 'active' : ''}"
-          style="background: {preset.hex}"
+          style="background: {fillColor(preset.hex)}"
           title="{preset.name}"
           onclick={() => chooseAccent(preset.hex)}
         >
@@ -360,9 +369,18 @@
           oninput={handleCustomAccentInput}
         />
       </div>
-      <p class="hint">Enter any hex color (e.g. #ff6b9d). Dark mode variant auto-computed.</p>
-      {#if accentLuminanceWarning}
-        <p class="accent-warning">{accentLuminanceWarning}</p>
+      <p class="hint">Enter any hex color (e.g. #ff6b9d). Text/icons use it as-is; button backgrounds are auto-adjusted so white text stays readable.</p>
+      {#if accentInfo}
+        <div class="accent-readout">
+          <span class="accent-readout-swatch" style="background: {accentInfo.fill}; color: #fff">Aa</span>
+          <span class="accent-readout-text">
+            Buttons: <code>{accentInfo.fill}</code>
+            <span class="accent-ok">· white text {accentInfo.contrast.toFixed(1)}:1 ✓ AA</span>
+          </span>
+          {#if accentInfo.adjusted}
+            <span class="accent-adjusted">auto-adjusted</span>
+          {/if}
+        </div>
       {/if}
     </div>
   </div>
@@ -622,12 +640,27 @@
     color: var(--text-tertiary); font-size: var(--font-xs);
     margin: var(--space-2xs) 0 0;
   }
-  .accent-warning {
-    color: #f57c00; font-size: var(--font-sm); margin-top: var(--space-md);
-    padding: var(--space-sm) var(--space-lg);
-    background: rgba(245, 124, 0, 0.1);
-    border: 1px solid rgba(245, 124, 0, 0.25);
-    border-radius: var(--radius-md);
+  .accent-readout {
+    display: flex; align-items: center; gap: var(--space-md);
+    margin-top: var(--space-md); flex-wrap: wrap;
+  }
+  .accent-readout-swatch {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; border-radius: var(--radius-md);
+    font-size: var(--font-sm); font-weight: 700;
+    border: 1px solid var(--border-primary);
+  }
+  .accent-readout-text { color: var(--text-secondary); font-size: var(--font-sm); }
+  .accent-readout-text code {
+    font-family: var(--font-mono);
+    background: var(--bg-tertiary); padding: 1px 6px;
+    border-radius: var(--radius-sm); color: var(--text-primary);
+  }
+  .accent-ok { color: var(--color-success); }
+  .accent-adjusted {
+    font-size: var(--font-xs); color: var(--text-muted);
+    border: 1px solid var(--border-primary); border-radius: 999px;
+    padding: 1px 8px;
   }
 
   .scale-options { display: flex; flex-direction: column; gap: var(--space-md); }

@@ -244,7 +244,7 @@
   .message-content { max-width: 100%; width: 100%; }
 
   .user-message {
-    background: var(--color-accent); color: #ffffff;
+    background: var(--accent-fill); color: var(--on-accent);
     padding: var(--space-lg) var(--space-2xl); border-radius: var(--radius-md);
     font-size: var(--font-md); line-height: 1.5; word-break: break-word;
   }
@@ -302,11 +302,11 @@
   .message-input-wrapper textarea::placeholder { color: var(--text-tertiary); }
 
   .send-btn {
-    background: var(--color-accent); color: #ffffff; border: none; border-radius: var(--radius-md);
+    background: var(--accent-fill); color: var(--on-accent); border: none; border-radius: var(--radius-md);
     width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center;
     cursor: pointer; transition: all 0.2s ease; flex-shrink: 0;
   }
-  .send-btn:hover:not(:disabled) { background: var(--color-accent-hover); }
+  .send-btn:hover:not(:disabled) { background: var(--accent-fill-hover); }
   .send-btn:disabled { opacity: 0.6; cursor: not-allowed; }
   .cancel-btn {
     background: var(--color-danger); color: #ffffff; border: none; border-radius: var(--radius-md);

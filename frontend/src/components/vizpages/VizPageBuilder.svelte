@@ -257,6 +257,6 @@
     background: var(--bg-primary); color: var(--text-secondary); cursor: pointer;
   }
   .btn:hover { background: var(--bg-secondary); }
-  .btn.primary { background: var(--color-accent); color: #fff; border-color: transparent; }
+  .btn.primary { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; }
   .btn:disabled { opacity: 0.5; cursor: default; }
 </style>

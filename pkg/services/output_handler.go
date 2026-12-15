@@ -3,8 +3,6 @@ package services
 import (
 	"encoding/json"
 	"fmt"
-	"html"
-	"strings"
 
 	"YourQL/pkg/engine"
 	"YourQL/pkg/models"
@@ -33,26 +31,23 @@ func emitRespondDB(conversationID uint, queryID uint, resp engine.FinalResponse)
 		return fmt.Errorf("failed to update query: %w", err)
 	}
 
-	htmlContent := engine.RenderMarkdown(resp.Text)
-	if strings.TrimSpace(engine.StripHTMLTags(htmlContent)) == "" && resp.Text != "" {
-		htmlContent = fmt.Sprintf("<pre style=\"white-space:pre-wrap; font-family:inherit;\">%s</pre>", html.EscapeString(resp.Text))
-	}
-
 	var explorationHTML string
 	if len(resp.ExplorationTrace) > 0 {
 		explorationHTML = engine.FormatExplorationHTML(resp.ExplorationTrace)
 	}
 
-	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("<div class=\"markdown-content\">%s</div>", htmlContent))
-	if explorationHTML != "" {
-		sb.WriteString(explorationHTML)
+	// Route through AssistantResponse so the intermediate steps are tucked
+	// behind the same "View details" expander used by the results path.
+	respond := engine.AssistantResponse{
+		Explanation:     resp.Text,
+		ExplorationHTML: explorationHTML,
 	}
+	htmlContent := respond.ToHTML()
 
 	metadataJSON, _ := json.Marshal(map[string]interface{}{"content_type": "html"})
 	metadata := string(metadataJSON)
 
-	_, err := CreateConversationMessage(conversationID, "assistant", sb.String(), nil, nil, &metadata)
+	_, err := CreateConversationMessage(conversationID, "assistant", htmlContent, nil, nil, &metadata)
 	if err != nil {
 		return fmt.Errorf("failed to create respond message: %w", err)
 	}
@@ -68,6 +63,7 @@ func emitQueryResultsDB(conversationID uint, queryID uint, resp engine.FinalResp
 	}
 
 	assistantResp := engine.AssistantResponse{
+		Explanation:     resp.Text,
 		SQL:             resp.SQL,
 		Result:          resp.QueryResult,
 		ExplorationHTML: explorationHTML,
@@ -75,21 +71,7 @@ func emitQueryResultsDB(conversationID uint, queryID uint, resp engine.FinalResp
 		HasChart:        resp.HasChart,
 	}
 
-	var textAboveTableHTML string
-	if resp.Summary == nil || *resp.Summary == "" {
-		if resp.Text != "" {
-			htmlText := engine.RenderMarkdown(resp.Text)
-			if strings.TrimSpace(engine.StripHTMLTags(htmlText)) == "" && resp.Text != "" {
-				htmlText = fmt.Sprintf("<pre style=\"white-space:pre-wrap; font-family:inherit;\">%s</pre>", html.EscapeString(resp.Text))
-			}
-			textAboveTableHTML = fmt.Sprintf("<div class=\"markdown-content\">%s</div>", htmlText)
-		}
-	}
-
 	assistantMessageHTML := assistantResp.ToHTML()
-	if textAboveTableHTML != "" {
-		assistantMessageHTML = textAboveTableHTML + assistantMessageHTML
-	}
 
 	llmContent := ""
 	llmContentPtr := &llmContent

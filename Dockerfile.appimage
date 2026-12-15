@@ -3,12 +3,13 @@ FROM ubuntu:24.04
 ARG VERSION=dev
 
 ENV DEBIAN_FRONTEND=noninteractive
-ENV GO_VERSION=1.23.0
+ENV GO_VERSION=1.25.7
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl wget git build-essential pkg-config \
     libgtk-3-dev libwebkit2gtk-4.1-dev \
     imagemagick file fonts-dejavu-core \
+    qemu-user-static \
     && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL https://go.dev/dl/go${GO_VERSION}.linux-amd64.tar.gz | tar -C /usr/local -xz
@@ -16,7 +17,7 @@ ENV PATH="/usr/local/go/bin:/root/go/bin:$PATH"
 
 WORKDIR /build
 COPY go.mod go.sum ./
-COPY main.go app.go headless.go headless_handlers.go ./
+COPY *.go ./
 COPY pkg/ ./pkg/
 COPY frontend/dist/ ./frontend/dist/
 COPY frontend/wailsjs/ ./frontend/wailsjs/
@@ -25,10 +26,16 @@ RUN go mod download
 
 RUN CGO_ENABLED=1 go build -ldflags "-X main.appVersion=${VERSION}" -o yourql .
 
+# linuxdeploy ships as an AppImage whose runtime wrapper is a *static-pie* ELF.
+# Exec'ing it directly fails with "Exec format error" (exit 126) on
+# arm64→amd64 emulated builders (Docker Desktop on Apple Silicon), even though
+# the inner binaries are ordinary statically-linked ELFs. Run the wrapper under
+# qemu-user instead — extraction needs no FUSE either way — and use the
+# extracted AppDir from then on.
 RUN wget -q -O /usr/local/bin/linuxdeploy \
     https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage && \
     chmod +x /usr/local/bin/linuxdeploy && \
-    /usr/local/bin/linuxdeploy --appimage-extract 2>/dev/null && \
+    qemu-x86_64-static /usr/local/bin/linuxdeploy --appimage-extract >/dev/null 2>&1 && \
     mv squashfs-root /opt/linuxdeploy && \
     chmod +x /opt/linuxdeploy/AppRun && \
     wget -q -O /usr/local/bin/linuxdeploy-plugin-gtk.sh \
