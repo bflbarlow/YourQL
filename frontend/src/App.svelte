@@ -903,7 +903,7 @@
           <div class="about-disclaimer">
             <h3>Disclaimer</h3>
             <p>The models you configure may be given access to the databases you configure in this application. Databases with sensitive data should be used responsibly. If you are in doubt about the sensitivity of the data you have access to in your database, then please proceed cautiously.</p>
-            <p>This application can be deployed in an environment such that all models and databases are local or in-network where no data leaves the local or network environment it is in, but this requires technical knowledge and execution.</p>
+            <p>This application can be deployed in an environment such that all models and databases are local or in-network where no data leaves the local or network environment it is in, but this requires technical awareness and knowledge of the data and models you configure. If you have any questions about your data and/or models, please consult with the technical resources available for the data and models you are interested in using.</p>
           </div>
 
           <div class="about-section">

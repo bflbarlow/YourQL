@@ -23,8 +23,10 @@ shipped version is the git tag baked into the binary at build time
   `documentation/private/PERSONALITY.md` and `enhancements/SETUP_INTRO.md`.
 - **Clearer About disclaimer.** The wording now reads that the models you
   configure *may be given access* to the databases you configure, advises
-  proceeding cautiously with sensitive data, and clarifies that a fully
-  local/in-network deployment is possible but requires technical setup.
+  proceeding cautiously with sensitive data, clarifies that a fully
+  local/in-network deployment is possible but requires technical awareness and
+  knowledge of the data and models you configure, and points users to consult
+  the relevant technical resources with any questions.
 - **Friendlier macOS DMG.** `scripts/sign-notarize-macos.sh` now lays out the
   disk image with `create-dmg` when it is available — a styled window with a
   background image, a drag arrow, fixed icon positions, a hidden `.app`
