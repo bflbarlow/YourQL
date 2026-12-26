@@ -206,6 +206,15 @@ wails build -platform darwin/universal -clean -tags minicore_disabled \
 scripts/sign-notarize-macos.sh          # add --check to only report readiness
 ```
 
+**Optional — the styled DMG.** If `create-dmg` is installed
+(`brew install create-dmg`), the script builds a polished disk image: a
+background with a drag-to-Applications arrow, fixed icon positions, a hidden
+`.app` extension, and a volume icon. It is a **convenience only, never a build
+dependency** — when `create-dmg` is absent the script falls back to a plain
+`hdiutil` DMG, and the sign → notarize → staple → Gatekeeper steps are identical
+either way. The background lives at `build/darwin/dmg-background.png`
+(regenerate with `swift scripts/make-dmg-background.swift`).
+
 **Snowflake minicore (`-tags minicore_disabled`) — required on macOS.**
 The gosnowflake driver embeds a native library (`libsf_mini_core_*.dylib`) into
 the binary via `go:embed` and, at runtime, writes it to a temp dir and

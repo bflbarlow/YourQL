@@ -28,6 +28,7 @@ cd "$ROOT"
 APP_PATH="${APP_PATH:-build/bin/YourQL.app}"
 ENTITLEMENTS="${ENTITLEMENTS:-build/darwin/entitlements.plist}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-yourql-notary}"
+DMG_BG="${DMG_BG:-build/darwin/dmg-background.png}"  # optional; see make-dmg-background.swift
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*" >&2; }
@@ -112,15 +113,40 @@ rm -f "$APP_ZIP"
 xcrun stapler staple "$APP_PATH"
 xcrun stapler validate "$APP_PATH"
 
-# --- 3. build the DMG (with /Applications drag target) -----------------------
+# --- 3. build the DMG (styled if create-dmg is available) --------------------
+# create-dmg is OPTIONAL developer tooling (a brew formula), used only here in
+# the release script on your machine. It is NOT compiled into, shipped with, or
+# required to build YourQL, and this script falls back to plain `hdiutil` when
+# it is absent -- so the release process never depends on it.
 log "Building DMG: $DMG_OUT"
-STAGE="$(mktemp -d)"
-cp -R "$APP_PATH" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
 mkdir -p "$(dirname "$DMG_OUT")"
 rm -f "$DMG_OUT"
-hdiutil create -volname "YourQL" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
-rm -rf "$STAGE"
+if command -v create-dmg >/dev/null 2>&1; then
+  log "  using create-dmg (styled drag-to-Applications window)"
+  bg_args=()
+  [[ -f "$DMG_BG" ]] && bg_args=(--background "$DMG_BG")
+  # create-dmg exits non-zero in some benign cases (e.g. it cannot set the
+  # volume icon); the artifact, not the exit code, is the source of truth.
+  create-dmg \
+    --volname "YourQL" \
+    ${bg_args[@]+"${bg_args[@]}"} \
+    --window-pos 200 140 \
+    --window-size 660 420 \
+    --icon-size 128 \
+    --icon "YourQL.app" 165 200 \
+    --hide-extension "YourQL.app" \
+    --app-drop-link 495 200 \
+    "$DMG_OUT" "$APP_PATH" || true
+  [[ -f "$DMG_OUT" ]] || die "create-dmg produced no DMG"
+else
+  warn "create-dmg not found -- building a plain DMG (no background/icon layout)."
+  warn "  optional, for the nicer window:  brew install create-dmg"
+  STAGE="$(mktemp -d)"
+  cp -R "$APP_PATH" "$STAGE/"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -volname "YourQL" -srcfolder "$STAGE" -ov -format UDZO "$DMG_OUT"
+  rm -rf "$STAGE"
+fi
 
 # --- 4. sign, notarize, staple the DMG ---------------------------------------
 log "Signing DMG"
