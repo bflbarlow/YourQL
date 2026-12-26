@@ -14,6 +14,10 @@ shipped version is the git tag baked into the binary at build time
 ## [Unreleased]
 
 ### Changed
+- **Clearer About disclaimer.** The wording now reads that the models you
+  configure *may be given access* to the databases you configure, advises
+  proceeding cautiously with sensitive data, and clarifies that a fully
+  local/in-network deployment is possible but requires technical setup.
 - **Friendlier macOS DMG.** `scripts/sign-notarize-macos.sh` now lays out the
   disk image with `create-dmg` when it is available — a styled window with a
   background image, a drag arrow, fixed icon positions, a hidden `.app`
