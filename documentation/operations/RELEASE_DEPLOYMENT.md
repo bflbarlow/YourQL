@@ -144,6 +144,29 @@ git push origin main
 git push origin v0.5.0
 ```
 
+### Build order — read this before building anything
+
+Every `wails build ... -clean` **deletes the entire `build/bin` directory**
+before it builds. So the moment you run a *second* `-clean` build, the artifacts
+from the first (DMG, `.app`, `.pkg`, `.exe`, AppImage) are gone — including a
+DMG you already paid an Apple notarization round-trip for.
+
+**Rule: after each platform build, immediately copy its artifact out of
+`build/bin` into a staging directory** (e.g. `~/Desktop/yourql-v0.5.0/`), and
+assemble checksums and uploads from the staging dir. Suggested order:
+
+1. **macOS Developer ID** — `wails build ... darwin/universal -clean` →
+   `scripts/sign-notarize-macos.sh` → copy `YourQL-0.5.0-darwin-universal.dmg`
+   out. Notarization is the long pole (Apple-side, ~5–15 min); kick it off first.
+2. **macOS App Store** — `scripts/build-mas.sh` → copy `YourQL-MAS.pkg` out.
+3. **Windows** — `wails build ... windows/amd64 -nsis -clean` → copy
+   `YourQL-amd64-installer.exe` out.
+4. **Linux** — `./scripts/build-appimage.sh` (no `-clean`) → copy the AppImage out.
+
+(You *can* drop `-clean` and let each build overwrite in place, but stale files
+then linger in `build/bin` and can be uploaded by mistake — prefer the staging
+directory.)
+
 ### Step 6 — Build for macOS
 
 Run on a Mac. This produces the `.app` bundle and packages it as a `.dmg`.
@@ -377,6 +400,11 @@ Output: `scripts/YourQL-0.5.0-x64.msix` (SHA256 printed by the workflow's
 "Compute SHA256" step). Add it to `checksums.txt` and upload alongside the
 other artifacts.
 
+**Note — the workflow also creates the GitHub Release.** Its final step uses
+`softprops/action-gh-release`, which *creates* the release if one does not exist
+(and attaches the MSIX). It defaults to a normal, non-pre-release — see Step 10
+to set the pre-release flag and add the rest of the artifacts.
+
 ### Step 8 — Build for Linux
 
 Uses Docker for a reproducible AppImage. Run from the repo root on any machine
@@ -386,36 +414,64 @@ with Docker installed.
 ./scripts/build-appimage.sh
 ```
 
-Output: `build/bin/YourQL-x86_64.AppImage`
+Output: `build/bin/YourQL-v0.5.0-x86_64.AppImage` (the filename is stamped from
+`git describe --tags --abbrev=0`).
 
-The script clones the repo, checks out the latest tag, and builds with the
-correct WebKit dependencies. It injects the version via ldflags automatically
-(see `scripts/build-linux.sh`).
+The script builds a `linux/amd64` image from `Dockerfile.appimage` and extracts
+the AppImage. **The Docker daemon must be running** — on macOS start Docker
+Desktop first (`open -a Docker`) and wait until `docker info` succeeds, or the
+build fails with "failed to connect to the docker API". The version is injected
+via ldflags automatically.
 
 ### Step 9 — Generate Checksums
 
+Run from the staging dir. **Watch the exact filenames** — only the DMG, AppImage,
+and MSIX embed the version; the Windows installer does **not**
+(`YourQL-amd64-installer.exe`), and the AppImage keeps the leading `v`:
+
 ```bash
-cd build/bin
+cd ~/Desktop/yourql-v0.5.0
 shasum -a 256 \
     YourQL-0.5.0-darwin-universal.dmg \
-    YourQL-0.5.0-amd64-installer.exe \
-    YourQL-0.5.0-x86_64.AppImage \
+    YourQL-amd64-installer.exe \
+    YourQL-v0.5.0-x86_64.AppImage \
+    YourQL-0.5.0-x64.msix \
     > checksums.txt
-cd ../..
 ```
 
-### Step 10 — Create GitHub Release
+The MSIX hash is also printed by the workflow's "Compute SHA256" step; download
+the attached asset (`gh release download v0.5.0 --pattern '*.msix'`) so the file
+is present and hashed from the same bytes you publish.
 
-1. Go to https://github.com/bflbarlow/YourQL/releases → **Draft a new release**.
-2. Choose the `v0.5.0` tag.
-3. Title: `YourQL v0.5.0`
-4. Paste your release notes.
-5. Upload these four files:
-   - `build/bin/YourQL-0.5.0-darwin-universal.dmg`
-   - `build/bin/YourQL-0.5.0-amd64-installer.exe`
-   - `build/bin/YourQL-0.5.0-x86_64.AppImage`
-   - `build/bin/checksums.txt`
-6. Click **Publish release**.
+### Step 10 — Create (or update) the GitHub Release
+
+The MSIX workflow (Step 7b) already **creates the release and attaches the MSIX**
+when you push the tag, so a release for `v0.5.0` likely exists by now. Use
+`gh release edit` / `gh release upload` rather than creating a duplicate in the
+web UI.
+
+**Keep the notes short** and put a downloads table near the top: the asset list
+renders *below* the release body, so a long body pushes the download links far
+down the page.
+
+```bash
+cd ~/Desktop/yourql-v0.5.0    # staging dir with all artifacts + checksums.txt
+gh release edit v0.5.0 --title "YourQL v0.5.0" \
+    --notes-file release-notes/v0.5.0.md --prerelease
+gh release upload v0.5.0 \
+    YourQL-0.5.0-darwin-universal.dmg \
+    YourQL-amd64-installer.exe \
+    YourQL-v0.5.0-x86_64.AppImage \
+    checksums.txt --clobber
+```
+
+- `--prerelease` matches this project's convention (every release so far is an
+  alpha pre-release); drop it only for a genuinely stable release. If you skip
+  `--prerelease`, the workflow-created release stays a normal (non-pre) release.
+- Large uploads occasionally time out (`HTTP 408`) — just re-run the upload;
+  `--clobber` makes it safe to repeat.
+- Verify: `gh release view v0.5.0 --json assets --jq '.assets[].name'` should
+  list all **five** files (dmg, exe, AppImage, msix, checksums.txt).
 
 ### Step 11 — Verify the Release
 
@@ -478,14 +534,16 @@ wails build -ldflags "-X main.appVersion=v0.5.0" ...
 ```bash
 # === CUT A RELEASE (example: v0.5.0) ===
 
-# 1. Update version in main.go: var appVersion = "0.5.0"
+# 1. Do NOT touch main.go (stays "dev"); move [Unreleased] to a
+#    ## [0.5.0] heading, add release-notes/v0.5.0.md, bump the doc headers
 # 2. Write release notes
 
-# 3. Commit and tag
-git add main.go
+# 3. Commit and tag (annotated tag)
+git add -A
 git commit -m "Release v0.5.0"
-git tag v0.5.0
-git push origin main --tags
+git tag -a v0.5.0 -m "YourQL v0.5.0"
+git push origin main
+git push origin v0.5.0
 
 # 4. Build all platforms
 # macOS (on a Mac)
@@ -500,12 +558,19 @@ wails build -platform windows/amd64 -nsis -clean \
 # Linux (any machine with Docker)
 ./scripts/build-appimage.sh
 
-# 5. Checksums
-cd build/bin
-shasum -a 256 YourQL-0.5.0-* > checksums.txt
-cd ../..
+# 5. Checksums (from the staging dir — mind the exact names)
+cd ~/Desktop/yourql-v0.5.0
+shasum -a 256 \
+    YourQL-0.5.0-darwin-universal.dmg \
+    YourQL-amd64-installer.exe \
+    YourQL-v0.5.0-x86_64.AppImage \
+    YourQL-0.5.0-x64.msix > checksums.txt
+cd -
 
-# 6. Create GitHub Release and upload all four files
+# 6. Create/update the GitHub Release and upload the five files
+#    (the MSIX workflow may have created it already)
+gh release edit v0.5.0 --title "YourQL v0.5.0" --notes-file release-notes/v0.5.0.md --prerelease
+gh release upload v0.5.0 ~/Desktop/yourql-v0.5.0/* --clobber
 # 7. Download each artifact and verify on a clean machine
 ```
 
