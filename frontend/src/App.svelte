@@ -908,7 +908,7 @@
 
           <div class="about-section">
             <h3>What is YourQL?</h3>
-            <p>YourQL is a desktop application that lets you query your databases using natural language. Instead of writing SQL by hand, ask questions the way you'd ask a colleague — and YourQL translates them into accurate, safe queries using your preferred AI model. Results come back as interactive tables, charts, and plain-English summaries. Everything runs locally on your machine.</p>
+            <p>YourQL is a desktop application that lets you query your databases using natural language. Instead of writing SQL by hand, ask questions the way you'd ask a colleague — and YourQL translates them into accurate, safe queries using your preferred AI model. Results come back as interactive tables, charts, and plain-English summaries. The application itself runs entirely on your own machine — no account, no server, and no telemetry. It can run fully self-contained, with local models and local databases, so nothing leaves your environment; and when you configure a cloud model or a remote data source, only the data that service needs is sent — according to your configuration.</p>
           </div>
 
           <div class="about-section">
