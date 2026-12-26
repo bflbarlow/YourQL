@@ -671,7 +671,6 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 
 	// Assemble the final ChatMessage from accumulated blocks.
 	msg := &ChatMessage{Role: "assistant", FinishReason: stopReason}
-	var hasToolCalls bool
 	for _, ba := range blocks {
 		if ba == nil || !ba.started {
 			continue
@@ -680,7 +679,6 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 		case "text":
 			msg.Content += ba.text.String()
 		case "tool_use":
-			hasToolCalls = true
 			inputStr := ba.toolInput.String()
 			if inputStr == "" {
 				inputStr = "{}"
@@ -726,15 +724,14 @@ func (c *AnthropicClient) ChatCompletionWithToolsStreaming(ctx context.Context, 
 		rawResponse = string(rawJSON)
 	}
 
-	// Fallback: surface raw output when the parser got nothing usable.
-	if msg.Content == "" && !hasToolCalls && len(rawBlocks) > 0 {
-		allText := ""
-		for _, rb := range rawBlocks {
-			if rb.Content != "" {
-				allText += rb.Content
-			}
-		}
-		msg.Content = fmt.Sprintf("[%d chunks, %d bytes] %s", streamChunks, streamBytes, truncateString(allText, 2000))
+	// If the model produced neither text nor tool calls, Content stays empty on
+	// purpose. Reasoning/thinking blocks are part of rawBlocks, and dumping
+	// them into Content would present the model's private thinking as the
+	// answer and hide the empty round from the caller's incomplete-response
+	// handling. rawResponse below still carries every block for tech details.
+	if msg.Content == "" && len(msg.ToolCalls) == 0 {
+		log.Printf("[Anthropic] model=%s returned no content and no tool calls (stop_reason=%q, %d chunks, %d bytes streamed)",
+			c.model, stopReason, streamChunks, streamBytes)
 	}
 
 	// Write debug stream capture if enabled

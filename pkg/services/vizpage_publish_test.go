@@ -65,7 +65,7 @@ func TestPublishVizPageSnapshot(t *testing.T) {
 	}
 
 	// A snapshot bundle must carry the DATA-FREE shell + data.json (receive spec
-	// R3/§7.1 + RBS §6.2). The shell is a pure function of the bundle so a
+	// R3/§7.1 + HDVB §6.2). The shell is a pure function of the bundle so a
 	// refresh rewrites data.json only; the payload must not be baked in.
 	members := bundleMembers(t, zipBytes)
 	doc, ok := findMember(members, "/document.html")
@@ -78,8 +78,8 @@ func TestPublishVizPageSnapshot(t *testing.T) {
 	if strings.Contains(doc, "__yourqlApply({") {
 		t.Fatal("published document.html must be data-free (baked payload found)")
 	}
-	if !strings.Contains(doc, `getElementById("report-payload")`) {
-		t.Fatal("published shell must include the #report-payload read path")
+	if !strings.Contains(doc, `getElementById("hdvb-payload")`) {
+		t.Fatal("published shell must include the #hdvb-payload read path")
 	}
 
 	rec, err := GetLatestVizPagePublication(id)

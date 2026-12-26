@@ -65,9 +65,9 @@ an **asset registry** that resolves and inlines the libraries the YAML
 declares. Adding a library is a registry entry, not a code path.
 
 Viz Pages can be **published to the YourQL online/web service**. Publishing
-bundles the three artifacts (plus the declared library assets, and optionally
-the last run's data) into a portable package that the web app renders with the
-same engine semantics.
+bundles the three artifacts (plus the declared library assets, any
+author-uploaded assets, and optionally the last run's data) into a portable
+package that the web app renders with the same engine semantics.
 
 ---
 
@@ -87,7 +87,7 @@ modes, and trust properties.
 | Determinism | Model-dependent | Same bundle + same parameters + same source = same result |
 | Failure isolation | Per-turn error | Per viz page |
 | Sharing | Transcript export | Bundle publish, self-contained HTML export, print, headless API |
-| Persistence | `conversation_messages` | `viz_pages`, `viz_page_runs`, `viz_page_assets`, `viz_page_publications` |
+| Persistence | `conversation_messages` | `viz_pages`, `viz_page_runs`, `viz_page_assets`, `viz_page_user_assets`, `viz_page_publications` |
 | Refresh frequency | User-driven | User-driven, on-open, interval, or API |
 | Presentation code | Model-authored chart JSON | Model-authored HTML+CSS+JS file |
 
@@ -356,7 +356,8 @@ On disk (and in a publish/export package) a bundle is:
 ├── vizpage.sql
 ├── vizpage.html
 ├── manifest.json        # engine-generated: hashes, resolved library manifest
-└── assets/              # engine-generated: inlined library files (for publish)
+├── lib/                 # engine-generated: inlined library files (for publish)
+└── assets/              # author-uploaded assets (images, fonts, GeoJSON, JSON, CSS)
 ```
 
 In the app's own database the bundle is stored as the three text columns
@@ -366,6 +367,39 @@ In the app's own database the bundle is stored as the three text columns
 A **bundle hash** (SHA-256 over the three artifacts in canonical order) is
 computed at save, refresh, and publish. The hash is recorded on every run and
 every publication so a user can prove which exact bundle produced a result.
+
+### 3.5 Author assets
+
+A dashboard may also carry **author-uploaded assets** — images, fonts, GeoJSON,
+JSON, CSV, CSS — stored per page in `viz_page_user_assets` and written to the
+bundle under `assets/<name>`. The model (or a user, in the Details view) adds
+them; the engine treats them as first-class bundle files:
+
+- The entry references one by its relative path exactly as uploaded
+  (`<img src="assets/logo.svg">`, `<link rel="stylesheet" href="assets/theme.css">`,
+  `url(assets/bg.png)`). The engine inlines it — for images/fonts/CSS as a
+  `data:` URL — so the network-less sandbox renders it.
+- Data assets (GeoJSON/JSON/CSV/text) are also exposed to the page's JavaScript
+  as `window.DataVizBundle.asset(name)` (parsed JSON), `.assetText(name)`, and
+  `.assetDataURL(name)`; `.assets()` lists the available names. The page never
+  `fetch()`es — there is no network.
+- Every asset is an input to the bundle hash (§3.5), so a run and an export of
+  the same bundle agree.
+- Limits: ≤10 MiB per file, ≤25 MiB and ≤100 files per dashboard; names are a
+  safe relative path (letters, digits, `.`, `_`, `-`, `/`; no `..` or absolute).
+
+### 3.6 Connection descriptors
+
+An exported or published bundle names its connection (never an integer id) and,
+for the bound data source, carries a **sanitized datasource descriptor** in
+`manifest.yaml` (`datasources`, standard §4.7): driver, dialect, the non-secret
+connection shape (host, port, database, sslmode), and the credentials a viewer
+must collect — `username` (string) and `password` (secret). It never copies the
+stored password or auth config. On **publish** the descriptor is **redacted**
+(driver/dialect + prompts only) so host/database do not leave the machine. The
+descriptor lets a viewer with no configured catalog read the bundle and prompt
+for the connection. A descriptor the author declared in the page's YAML takes
+precedence over the auto-generated one.
 
 ---
 
@@ -413,7 +447,9 @@ It is rendered only inside a **sandboxed iframe**:
   app's database.
 - Data is delivered by `postMessage` from the parent; the frame never fetches.
 - The frame is given no network capability: libraries are inlined into the
-  document by the engine, so no `<script src>` leaves the origin.
+  document by the engine, so no `<script src>` leaves the origin. Author assets
+  are inlined too: an `assets/<name>` reference is rewritten to a `data:` URL and
+  data assets are delivered as parsed JS values — the frame still never fetches.
 - The parent validates `event.source === iframe.contentWindow` and a per-render
   nonce before trusting any message.
 - Navigation, top-level window access, and form submission are disabled.

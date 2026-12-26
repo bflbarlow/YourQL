@@ -262,7 +262,7 @@ func TestPayloadIndex(t *testing.T) {
 		Rows:     [][]interface{}{{"North", 10.0}},
 		RowCount: 1,
 	}
-	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", "rbs1:abc", map[string]string{"m": "1"}, nil, "dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil, nil)
+	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", "hdvb1:abc", map[string]string{"m": "1"}, nil, "dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil, nil)
 	q := p.Queries["q"]
 	if q.Index["region"] != 0 || q.Index["revenue"] != 1 {
 		t.Fatalf("bad index: %#v", q.Index)
@@ -738,7 +738,7 @@ func TestSplitValues(t *testing.T) {
 // parameters and report filters in separate fields.
 func TestBuildPayloadSeparatesParamsAndFilters(t *testing.T) {
 	res := &engine.QueryResult{Columns: []string{"x"}, Rows: [][]interface{}{{1}}, RowCount: 1}
-	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", "rbs1:abc",
+	p := BuildPayload(PageInfo{ID: 1, Name: "x"}, "sha256:abc", "hdvb1:abc",
 		map[string]string{"customer": "141"}, map[string]string{"productLine": "Cars"},
 		"dark", RunInfo{}, map[string]*engine.QueryResult{"q": res}, nil, nil)
 	if p.Params["customer"] != "141" {

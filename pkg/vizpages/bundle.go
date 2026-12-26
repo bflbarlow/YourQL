@@ -20,20 +20,20 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ManifestVersion is the only supported manifest version. RBSVersion is the
-// RBS/1 format version; a manifest may declare either `version: 1` (legacy) or
-// `rbs: 1` (RBS). They are the same number and interchangeable on read.
+// ManifestVersion is the only supported manifest version. HDVBVersion is the
+// HDVB/1 format version; a manifest may declare either `version: 1` (legacy) or
+// `hdvb: 1` (HDVB). They are the same number and interchangeable on read.
 const (
 	ManifestVersion = 1
-	RBSVersion      = 1
+	HDVBVersion     = 1
 
-	// DefaultConnection is the RBS logical connection name a bundle uses when
+	// DefaultConnection is the HDVB logical connection name a bundle uses when
 	// it does not name one. The host maps it to a real database (§8.9).
 	DefaultConnection = "main"
-	// DefaultDialect is the RBS SQL dialect assumed when a bundle does not
+	// DefaultDialect is the HDVB SQL dialect assumed when a bundle does not
 	// declare one.
 	DefaultDialect = "ansi"
-	// DefaultEntry is the RBS entry document name.
+	// DefaultEntry is the HDVB entry document name.
 	DefaultEntry = "index.html"
 )
 
@@ -55,28 +55,29 @@ const (
 	MaxIntervalSeconds   = 86400
 )
 
-// Manifest is the parsed form of vizpage.yaml / manifest.yaml. RBS fields
-// (`rbs`, `connection`, `dialect`, `entry`, `meta`, `extensions`) travel
+// Manifest is the parsed form of vizpage.yaml / manifest.yaml. HDVB fields
+// (`hdvb`, `connection`, `dialect`, `entry`, `meta`, `extensions`) travel
 // alongside the earlier YourQL fields so one manifest satisfies both.
 type Manifest struct {
-	RBS          int             `yaml:"rbs,omitempty" json:"rbs,omitempty"`
-	Version      int             `yaml:"version,omitempty" json:"version"`
-	Name         string          `yaml:"name" json:"name"`
-	Description  string          `yaml:"description,omitempty" json:"description"`
-	Tags         []string        `yaml:"tags,omitempty" json:"tags"`
-	Connection   string          `yaml:"connection,omitempty" json:"connection,omitempty"`
-	Dialect      string          `yaml:"dialect,omitempty" json:"dialect,omitempty"`
-	Entry        string          `yaml:"entry,omitempty" json:"entry,omitempty"`
-	DataSourceID int64           `yaml:"data_source_id,omitempty" json:"data_source_id"`
-	Queries      []QuerySpec     `yaml:"queries" json:"queries"`
-	Parameters   []ParameterSpec `yaml:"parameters,omitempty" json:"parameters"`
-	Filters      []ParameterSpec `yaml:"filters,omitempty" json:"filters"`
-	Libraries    []LibraryRef    `yaml:"libraries,omitempty" json:"libraries"`
-	Render       RenderSpec      `yaml:"render" json:"render"`
-	Refresh      RefreshSpec     `yaml:"refresh,omitempty" json:"refresh"`
-	Publish      PublishSpec     `yaml:"publish,omitempty" json:"publish"`
-	Meta         map[string]any  `yaml:"meta,omitempty" json:"meta,omitempty"`
-	Extensions   map[string]any  `yaml:"extensions,omitempty" json:"extensions,omitempty"`
+	HDVB         int              `yaml:"hdvb,omitempty" json:"hdvb,omitempty"`
+	Version      int              `yaml:"version,omitempty" json:"version"`
+	Name         string           `yaml:"name" json:"name"`
+	Description  string           `yaml:"description,omitempty" json:"description"`
+	Tags         []string         `yaml:"tags,omitempty" json:"tags"`
+	Connection   string           `yaml:"connection,omitempty" json:"connection,omitempty"`
+	Dialect      string           `yaml:"dialect,omitempty" json:"dialect,omitempty"`
+	Entry        string           `yaml:"entry,omitempty" json:"entry,omitempty"`
+	DataSourceID int64            `yaml:"data_source_id,omitempty" json:"data_source_id"`
+	Queries      []QuerySpec      `yaml:"queries" json:"queries"`
+	Parameters   []ParameterSpec  `yaml:"parameters,omitempty" json:"parameters"`
+	Filters      []ParameterSpec  `yaml:"filters,omitempty" json:"filters"`
+	Libraries    []LibraryRef     `yaml:"libraries,omitempty" json:"libraries"`
+	Datasources  []DataSourceSpec `yaml:"datasources,omitempty" json:"datasources,omitempty"`
+	Render       RenderSpec       `yaml:"render" json:"render"`
+	Refresh      RefreshSpec      `yaml:"refresh,omitempty" json:"refresh"`
+	Publish      PublishSpec      `yaml:"publish,omitempty" json:"publish"`
+	Meta         map[string]any   `yaml:"meta,omitempty" json:"meta,omitempty"`
+	Extensions   map[string]any   `yaml:"extensions,omitempty" json:"extensions,omitempty"`
 }
 
 // EffectiveConnection returns the logical connection name, defaulting to
@@ -119,7 +120,7 @@ func (m *Manifest) QuerySpecByName(name string) *QuerySpec {
 }
 
 // EffectiveQueryConnection returns the logical connection a named query runs on
-// (RBS §8.9): the query's own `connection` override, else the manifest default.
+// (HDVB §8.9): the query's own `connection` override, else the manifest default.
 // A bundle may route different queries to different databases; the host
 // resolves each name through its catalog.
 func (m *Manifest) EffectiveQueryConnection(name string) string {
@@ -160,7 +161,7 @@ type ParameterSpec struct {
 	// parameter bar but is common in model-authored manifests.
 	Description string `yaml:"description,omitempty" json:"description,omitempty"`
 
-	// RBS additions. Immutable marks a parameter as part of the signed access
+	// HDVB additions. Immutable marks a parameter as part of the signed access
 	// grant (§10): a viewer may not change it in a signed link. Multiple marks
 	// a parameter that carries several values (an IN-list); ElemType is the
 	// scalar type of those values when Type is "list".
@@ -247,16 +248,16 @@ func ParseManifest(yamlText string) (*Manifest, error) {
 }
 
 func applyManifestDefaults(m *Manifest) {
-	// RBS `rbs` and legacy `version` are the same value; accept either and
+	// HDVB `hdvb` and legacy `version` are the same value; accept either and
 	// normalize so both are populated.
 	if m.Version == 0 {
-		m.Version = m.RBS
+		m.Version = m.HDVB
 	}
 	if m.Version == 0 {
 		m.Version = ManifestVersion
 	}
-	if m.RBS == 0 {
-		m.RBS = m.Version
+	if m.HDVB == 0 {
+		m.HDVB = m.Version
 	}
 	// Connection and dialect are intentionally NOT defaulted into the struct:
 	// they are host facts (Repair fills them from the selected data source), and
@@ -320,24 +321,24 @@ func (b *Bundle) Hash() string {
 }
 
 // normalizeText converts CRLF to LF so a bundle hashes identically on any
-// platform (RBS §3.5): text files are normalized, binary files are not.
+// platform (HDVB §3.5): text files are normalized, binary files are not.
 func normalizeText(s string) string {
 	return strings.ReplaceAll(s, "\r\n", "\n")
 }
 
-// rbsTextExts are the extensions the RBS/1 bundle hash treats as text (§3.5):
+// hdvbTextExts are the extensions the HDVB/1 bundle hash treats as text (§3.5):
 // their CRLF is normalized to LF before hashing. Every other file is hashed
 // byte-for-byte.
-var rbsTextExts = map[string]bool{
+var hdvbTextExts = map[string]bool{
 	".html": true, ".css": true, ".js": true, ".sql": true, ".yaml": true,
 	".yml": true, ".json": true, ".svg": true, ".txt": true, ".md": true,
 }
 
-// BundleHashFiles computes the RBS/1 bundle hash (§3.5): SHA-256 over every
+// BundleHashFiles computes the HDVB/1 bundle hash (§3.5): SHA-256 over every
 // bundled file, sorted by its bundle-relative UTF-8 path, each file
 // contributing `path + 0x00 + bytes + 0x00`. Text files are CRLF-normalized to
 // LF first; all other files are hashed verbatim. The digest is namespaced with
-// the `rbs1:` prefix so a future change to canonicalization cannot collide.
+// the `hdvb1:` prefix so a future change to canonicalization cannot collide.
 // Host-written files (manifest.json, data.json) MUST NOT be passed in.
 func BundleHashFiles(files map[string][]byte) string {
 	paths := make([]string, 0, len(files))
@@ -348,7 +349,7 @@ func BundleHashFiles(files map[string][]byte) string {
 	h := sha256.New()
 	for _, p := range paths {
 		body := files[p]
-		if rbsTextExts[path.Ext(p)] {
+		if hdvbTextExts[path.Ext(p)] {
 			body = []byte(normalizeText(string(body)))
 		}
 		h.Write([]byte(p))
@@ -356,21 +357,21 @@ func BundleHashFiles(files map[string][]byte) string {
 		h.Write(body)
 		h.Write([]byte{0})
 	}
-	return "rbs1:" + hex.EncodeToString(h.Sum(nil))
+	return "hdvb1:" + hex.EncodeToString(h.Sum(nil))
 }
 
-// RBSFileSet returns the bundle-author-controlled files of the RBS/1 bundle
+// HDVBFileSet returns the bundle-author-controlled files of the HDVB/1 bundle
 // (§3.5), keyed by bundle-relative path with `/` separators: the manifest
 // (`manifest.yaml`), the entry document, one file per query
-// (`queries/<name>.sql`), and every resolved library asset
-// (`assets/<sha256>.<kind>`). When manifestText is empty the canonical RBS
-// manifest is rendered with the bundle's effective connection and dialect.
+// (`queries/<name>.sql`), every resolved library (`lib/<sha256>.<kind>`), and
+// every author asset (`assets/<name>`). When manifestText is empty the canonical
+// HDVB manifest is rendered with the bundle's effective connection and dialect.
 //
 // Callers pass the *same* values the exporter writes, so the run-time and
 // export-time hashes agree on any host.
-func (b *Bundle) RBSFileSet(manifestText string, assets []ResolvedAsset) map[string][]byte {
+func (b *Bundle) HDVBFileSet(manifestText string, assets []ResolvedAsset, userAssets []UserAsset) map[string][]byte {
 	if manifestText == "" {
-		if m, err := BuildRBSManifestYAML(b.Manifest, "", ""); err == nil && m != "" {
+		if m, err := BuildHDVBManifestYAML(b.Manifest, "", ""); err == nil && m != "" {
 			manifestText = m
 		} else {
 			manifestText = b.YAMLText
@@ -385,7 +386,10 @@ func (b *Bundle) RBSFileSet(manifestText string, assets []ResolvedAsset) map[str
 	}
 	for _, a := range assets {
 		sum := sha256.Sum256([]byte(a.Content))
-		files[fmt.Sprintf("assets/%x.%s", sum[:], a.Kind)] = []byte(a.Content)
+		files[fmt.Sprintf("lib/%x.%s", sum[:], a.Kind)] = []byte(a.Content)
+	}
+	for _, ua := range userAssets {
+		files["assets/"+ua.Name] = ua.Content
 	}
 	return files
 }
@@ -400,12 +404,12 @@ func QueryFileBody(sql string) string {
 	return sql
 }
 
-// RBSHash returns the RBS/1 hash (§3.5) of the bundle's manifest, entry, and
+// HDVBHash returns the HDVB/1 hash (§3.5) of the bundle's manifest, entry, and
 // query files, using the bundle's effective connection and dialect. Resolved
-// library assets are not available here; pass them to RBSFileSet at the call
+// library assets are not available here; pass them to HDVBFileSet at the call
 // sites that have them so the hash matches the exported bundle.
-func (b *Bundle) RBSHash() string {
-	return BundleHashFiles(b.RBSFileSet("", nil))
+func (b *Bundle) HDVBHash() string {
+	return BundleHashFiles(b.HDVBFileSet("", nil, nil))
 }
 
 // MarshalManifest renders a manifest back to canonical YAML. It is used after

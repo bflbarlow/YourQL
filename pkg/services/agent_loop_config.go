@@ -74,6 +74,7 @@ var agentLoopDefaults = map[string]string{
 	"response.respond_parse_error":                "Error parsing arguments: %v. Please retry with valid, complete JSON arguments.",
 	"response.loop_exhausted":                     "I wasn't able to complete this request due to repeated invalid responses. Could you try rephrasing your question?",
 	"response.empty_truncated":                    "I received an incomplete response. Could you try rephrasing your question?",
+	"response.reasoning_starved":                  "The model used up its entire output budget without producing an answer — it spent everything on hidden reasoning. Lower its Reasoning effort in Settings → Model Configurations, raise Max Tokens, or choose a different model, then try again.",
 	"response.context_overflow":                   "This question exceeds the model's context window. Try breaking it into smaller questions (ask one metric at a time), or start a new conversation so prior history doesn't consume space.",
 	"response.summarization_requires_final_query": "Clarifying questions are always allowed. When summarization is enabled, prefer pairing respond_to_user with query_database (is_exploration: false) so the user receives data alongside your explanation — but if you are not confident in your interpretation, ask the user to clarify before delivering a final result.",
 	"response.query_error_requires_retry":         "Your previous query returned an error. Fix the SQL error and call query_database again before responding to the user. The error message includes schema hints — use them to correct your query. Do not call respond_to_user until the query succeeds.",
@@ -149,6 +150,7 @@ func GetAgentLoopConfig() (*models.AgentLoopConfig, error) {
 	c.ResponseRespondParseError = coalesceConfig(overrides, "response.respond_parse_error")
 	c.ResponseLoopExhausted = coalesceConfig(overrides, "response.loop_exhausted")
 	c.ResponseEmptyTruncated = coalesceConfig(overrides, "response.empty_truncated")
+	c.ResponseReasoningStarved = coalesceConfig(overrides, "response.reasoning_starved")
 	c.ResponseContextOverflow = coalesceConfig(overrides, "response.context_overflow")
 	c.ResponseSummarizationRequiresFinalQuery = coalesceConfig(overrides, "response.summarization_requires_final_query")
 	c.ResponseQueryErrorRequiresRetry = coalesceConfig(overrides, "response.query_error_requires_retry")
@@ -256,6 +258,7 @@ func AgentLoopConfigFields() []AgentLoopConfigField {
 		{Key: "response.respond_parse_error", Section: "responses", Label: "Response — respond_to_user parse error", Description: "Sent when respond_to_user arguments can't be parsed. Includes %v placeholder."},
 		{Key: "response.loop_exhausted", Section: "responses", Label: "Response — Loop exhausted (max rounds)", Description: "Shown to the user when the agentic loop exhausts all rounds without converging on an answer."},
 		{Key: "response.empty_truncated", Section: "responses", Label: "Response — Empty/truncated response", Description: "Fallback shown when the LLM returns no content and no tool calls for an unclassified reason."},
+		{Key: "response.reasoning_starved", Section: "responses", Label: "Response — Reasoning starved", Description: "Shown when a reasoning model spends its entire output budget on hidden thinking and returns no answer, even after one automatic retry with reasoning disabled. Names the settings to change."},
 		{Key: "response.context_overflow", Section: "responses", Label: "Response — Context overflow", Description: "Shown when prompt tokens are over 90%% of the model's context window and the LLM returns 0 tokens — the question exceeded capacity."},
 		{Key: "response.query_error_requires_retry", Section: "responses", Label: "Response — Query error requires retry", Description: "Feedback injected when summarization is on and the model calls respond_to_user after a failed query instead of retrying."},
 	}

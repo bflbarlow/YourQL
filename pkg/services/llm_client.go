@@ -63,12 +63,20 @@ func NewLLMClient(provider *models.LLMProvider) (LLMClient, error) {
 	return &retryingClient{inner: client}, nil
 }
 
+// toOpenAIMessages builds the {role, content} form used by the local/OpenAI-map
+// transports. Tool-role content is guaranteed non-empty (see
+// engine.ToolResultText): some providers reject a tool message whose content is
+// missing with `text content parts must carry a string "text"`.
 func toOpenAIMessages(messages []ChatMessage) []map[string]string {
 	result := make([]map[string]string, len(messages))
 	for i, msg := range messages {
+		content := msg.Content
+		if msg.Role == "tool" {
+			content = engine.ToolResultText(content)
+		}
 		result[i] = map[string]string{
 			"role":    msg.Role,
-			"content": msg.Content,
+			"content": content,
 		}
 	}
 	return result

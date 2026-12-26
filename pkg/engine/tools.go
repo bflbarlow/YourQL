@@ -13,6 +13,23 @@ const (
 	toolResultMaxCellChars = 200
 )
 
+// EmptyToolResult is the placeholder used for a tool-role message when the tool
+// produced no text (for example render_chart, which renders instead of
+// returning data). Some OpenAI-compatible providers reject a tool message whose
+// "content" is missing with `text content parts must carry a string "text"`, so
+// the request must always carry a string. Apply it with ToolResultText.
+const EmptyToolResult = "(no output)"
+
+// ToolResultText returns the content for a tool-role message, substituting
+// EmptyToolResult when the tool produced no text so every request carries a
+// non-empty string "content".
+func ToolResultText(s string) string {
+	if strings.TrimSpace(s) == "" {
+		return EmptyToolResult
+	}
+	return s
+}
+
 // FormatToolResult produces a compact digest of query results for tool
 // messages: row count, columns, up to 50 sample rows, stats for numeric
 // columns.
@@ -234,7 +251,7 @@ func BuildToolMessages(t ToolTranscript) []ChatMessage {
 		}
 		out = append(out, ChatMessage{
 			Role:       "tool",
-			Content:    action.ResultPreview,
+			Content:    ToolResultText(action.ResultPreview),
 			ToolCallID: fmt.Sprintf("hist_%d", i),
 			Name:       action.Tool,
 		})

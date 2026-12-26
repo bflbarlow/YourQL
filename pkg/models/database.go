@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -15,12 +16,29 @@ import (
 
 var DB *sql.DB
 
+// HomeDir returns the current user's home directory, preferring $HOME over the
+// password database. This is critical under the macOS App Sandbox: the sandbox
+// interposes $HOME and redirects it into the app's container
+// (~/Library/Containers/<bundle-id>/Data), but getpwuid (which os/user uses)
+// still reports the real, sandbox-unwritable home. Using os/user here would
+// point the database at a path the sandbox denies, yielding
+// "unable to open database file (14)".
+func HomeDir() string {
+	if h, err := os.UserHomeDir(); err == nil && h != "" {
+		return h
+	}
+	if usr, err := user.Current(); err == nil && usr.HomeDir != "" {
+		return usr.HomeDir
+	}
+	return ""
+}
+
 func getDBPath() string {
-	usr, err := user.Current()
-	if err != nil {
+	home := HomeDir()
+	if home == "" {
 		return "yourql.db"
 	}
-	dir := filepath.Join(usr.HomeDir, ".yourql")
+	dir := filepath.Join(home, ".yourql")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		log.Printf("Warning: could not create .yourql directory: %v", err)
 		return "yourql.db"
@@ -35,11 +53,11 @@ func getDBPath() string {
 // before any database is opened, avoiding a chicken-and-egg dependency on
 // app_settings (which lives inside the database being switched).
 func activeDBPointerPath() string {
-	usr, err := user.Current()
-	if err != nil {
+	home := HomeDir()
+	if home == "" {
 		return "" // caller falls back to getDBPath()
 	}
-	return filepath.Join(usr.HomeDir, ".yourql", "active_db_path.json")
+	return filepath.Join(home, ".yourql", "active_db_path.json")
 }
 
 // ActiveDBPointerPath is the exported wrapper around activeDBPointerPath for
@@ -202,6 +220,7 @@ func migrate() error {
 			api_key TEXT,
 			is_default INTEGER DEFAULT 0,
 			is_active INTEGER DEFAULT 1,
+			archived INTEGER DEFAULT 0,
 			config TEXT,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -220,6 +239,7 @@ func migrate() error {
 			ssl_mode TEXT,
 			is_default INTEGER DEFAULT 0,
 			is_active INTEGER DEFAULT 1,
+			archived INTEGER DEFAULT 0,
 			config TEXT,
 			extra TEXT,
 			file_path TEXT DEFAULT '',
@@ -370,6 +390,19 @@ func migrate() error {
 			UNIQUE (library_id, version, kind)
 		)`,
 
+		`CREATE TABLE IF NOT EXISTS viz_page_user_assets (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			viz_page_id INTEGER NOT NULL,
+			name TEXT NOT NULL,
+			media_type TEXT NOT NULL DEFAULT '',
+			sha256 TEXT NOT NULL,
+			size_bytes INTEGER NOT NULL DEFAULT 0,
+			content BLOB NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			UNIQUE (viz_page_id, name),
+			FOREIGN KEY (viz_page_id) REFERENCES viz_pages(id) ON DELETE CASCADE
+		)`,
+
 		`CREATE TABLE IF NOT EXISTS viz_page_publications (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			viz_page_id INTEGER NOT NULL,
@@ -441,6 +474,12 @@ func migrate() error {
 	ensureColumn("llm_providers", "model_max_tokens", "INTEGER")
 	ensureColumn("llm_providers", "context_window", "INTEGER")
 	ensureColumn("llm_providers", "reasoning_effort", "TEXT")
+	// archived hides a provider/data source from the Settings lists and from
+	// new-selection dropdowns without deleting it. It is purely a UI-organizing
+	// flag: archived rows still resolve for existing conversations and for the
+	// HDVB connection catalog, so archiving never breaks a running discussion or
+	// a published dashboard. (Distinct from is_active, which gates machine use.)
+	ensureColumn("llm_providers", "archived", "INTEGER DEFAULT 0")
 	// viz_pages.prompt stores the natural-language brief used to author the
 	// dashboard; the Details view shows it read-only.
 	ensureColumn("viz_pages", "prompt", "TEXT")
@@ -456,7 +495,11 @@ func migrate() error {
 	ensureColumn("data_sources", "extra", "TEXT")
 	ensureColumn("data_sources", "file_path", "TEXT DEFAULT ''")
 	ensureColumn("data_sources", "file_type", "TEXT DEFAULT ''")
+	// App-scoped security-scoped bookmark (Mac App Store sandbox) granting read
+	// access to the chosen CSV/Excel file across launches.
+	ensureColumn("data_sources", "file_bookmark", "BLOB")
 	ensureColumn("data_sources", "auth_config", "TEXT")
+	ensureColumn("data_sources", "archived", "INTEGER DEFAULT 0")
 
 	// Remove legacy user_id column if it exists (from older schemas)
 	dropColumnIfExists("conversations", "user_id")
@@ -509,6 +552,20 @@ func migrate() error {
 		}
 		return nil
 	})
+
+	// Index for per-dashboard authored assets (HDVB §6.4). The table itself is
+	// created in the `tables` slice above (CREATE TABLE IF NOT EXISTS on every
+	// launch); this migration records the index once.
+	_ = runMigration("create_viz_page_user_assets", func() error {
+		_, err := DB.Exec(`CREATE INDEX IF NOT EXISTS idx_viz_page_user_assets_page ON viz_page_user_assets(viz_page_id)`)
+		return err
+	})
+
+	// Report-Bundle-Standard -> HDVB rename is a full wire break: the strict
+	// manifest parser no longer accepts the legacy top-level `rbs:` key. Rewrite
+	// stored dashboards' manifests so existing pages keep loading. One-time and
+	// non-destructive (only the top-level key name is rewritten).
+	_ = runMigration("migrate_viz_page_manifests_to_hdvb", migrateVizPageManifestsToHDVB)
 
 	// Tags and conversation_tags tables — discussion search and organization
 	_ = runMigration("create_tags", func() error {
@@ -602,6 +659,59 @@ func runMigration(name string, fn func() error) error {
 	}
 	_, err = DB.Exec("INSERT INTO schema_migrations (name) VALUES (?)", name)
 	return err
+}
+
+// migrateVizPageManifestsToHDVB rewrites a legacy top-level `rbs:` manifest key
+// to the HDVB `hdvb:` key in every stored dashboard. Part of the
+// Report-Bundle-Standard -> HDVB rename (a full wire break: the strict parser
+// no longer accepts `rbs`). Non-destructive: only the key on the top-level
+// line is rewritten; every other byte of the stored YAML is preserved.
+func migrateVizPageManifestsToHDVB() error {
+	rows, err := DB.Query(`SELECT id, yaml_text FROM viz_pages WHERE yaml_text LIKE '%rbs:%'`)
+	if err != nil {
+		return err
+	}
+	type update struct {
+		id   int64
+		text string
+	}
+	var updates []update
+	for rows.Next() {
+		var id int64
+		var text string
+		if err := rows.Scan(&id, &text); err != nil {
+			rows.Close()
+			return err
+		}
+		if rewritten, ok := rewriteRBSKeyToHDVB(text); ok {
+			updates = append(updates, update{id: id, text: rewritten})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, u := range updates {
+		if _, err := DB.Exec(`UPDATE viz_pages SET yaml_text = ? WHERE id = ?`, u.text, u.id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rewriteRBSKeyToHDVB replaces an unindented top-level `rbs:` key with `hdvb:`
+// in a YAML manifest, returning ok=false when no legacy key is present. It
+// rewrites only the first top-level occurrence, leaving all other lines intact.
+func rewriteRBSKeyToHDVB(text string) (string, bool) {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(line, "rbs:") {
+			lines[i] = "hdvb:" + strings.TrimPrefix(line, "rbs:")
+			return strings.Join(lines, "\n"), true
+		}
+	}
+	return text, false
 }
 
 // safeSQLIdentifier checks that a string is a valid SQL identifier to guard

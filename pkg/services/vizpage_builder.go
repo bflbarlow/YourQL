@@ -116,6 +116,20 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 		state.htmlText = cfg.Current.HTMLText
 	}
 
+	// Tell the model which author-uploaded assets this dashboard already has, so
+	// it can reference them by relative path instead of inventing names.
+	var assetNames []string
+	if cfg.VizPageID > 0 {
+		if assets, aerr := ListVizPageUserAssets(cfg.VizPageID); aerr == nil {
+			for _, a := range assets {
+				assetNames = append(assetNames, a.Name)
+			}
+		}
+		if ua, uerr := LoadVizPageUserAssets(cfg.VizPageID); uerr == nil {
+			state.userAssets = ua
+		}
+	}
+
 	refs := VizPageRegistryRefs()
 	tools := vizpages.BuilderTools(refs)
 
@@ -129,6 +143,9 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 
 	system := vizpages.BuilderSystemPrompt(refs) + "\n\n" + schemaText
 	user := vizpages.BuilderUserPrompt(cfg.Prompt, cfg.Description, conn.Name, schemaText, state.currentBundle())
+	if len(assetNames) > 0 {
+		user += "\nThis dashboard has author-uploaded assets. You may reference them by these exact bundle-relative paths: " + strings.Join(assetNames, ", ") + ". For images/fonts/CSS use the relative path (e.g. <img src=\"assets/" + assetNames[0] + "\">); for GeoJSON/JSON/CSV/text read them with window.DataVizBundle.asset(\"<name>\") or assetText(\"<name>\") rather than fetch().\n"
+	}
 	user += connectionPromptBlock(state.connectionName, state.dialect)
 	if currentErrs.HasErrors() {
 		user += "\n\nIMPORTANT — the page you are editing currently FAILS validation. You MUST fix every problem below by calling the matching write_* tool with a corrected full artifact (do not paste artifacts in your reply):\n" + vizpages.FormatValidationErrors(currentErrs)
@@ -301,7 +318,7 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 				Role:       "tool",
 				ToolCallID: call.ID,
 				Name:       call.Function.Name,
-				Content:    output,
+				Content:    engine.ToolResultText(output),
 			})
 			if finish {
 				done = true
@@ -324,7 +341,7 @@ func BuildVizPage(ctx context.Context, cfg VizPageBuilderConfig, onEvent func(Vi
 	// its reply), run one now so the user still sees the rendered page.
 	if state.hasAllArtifacts() && state.lastPreview == nil {
 		if b, errs := state.parseAndValidate(emit); !errs.HasErrors() {
-			if preview, err := runVizPageBundleContext(context.Background(), b, conn, 0, map[string]string{}, "builder", state.cfg.Theme); err == nil {
+			if preview, err := runVizPageBundleWithAssets(context.Background(), b, conn, 0, map[string]string{}, "builder", state.cfg.Theme, state.userAssets); err == nil {
 				state.lastPreview = preview
 			}
 		}
@@ -490,6 +507,10 @@ type builderState struct {
 	lastPreview    *VizPageRefreshResult
 	lastValidation []vizpages.ValidationError
 
+	// userAssets are the edited page's authored assets, loaded once so the builder
+	// preview renders them (the preview itself runs with pageID 0).
+	userAssets []vizpages.UserAsset
+
 	// wrote* track whether an artifact has been written during this build. They
 	// gate chunked (append) writes: an append with no prior write replaces
 	// instead, so a stray first append can never corrupt an existing artifact.
@@ -518,7 +539,7 @@ type builderState struct {
 	declaredFilters bool
 
 	// connectionName and dialect are the host-resolved logical connection and
-	// SQL dialect for the selected data source (RBS §8.9). Repair injects them
+	// SQL dialect for the selected data source (HDVB §8.9). Repair injects them
 	// so the exported bundle names its connection instead of an integer id.
 	connectionName string
 	dialect        string
@@ -595,9 +616,10 @@ func withBuilderTokenBudget(provider *models.LLMProvider) *models.LLMProvider {
 
 // isReasoningStarved reports whether a builder round was killed by the output
 // limit before it could emit any content or tool call — the signature of a
-// reasoning model spending its whole budget on hidden thinking.
+// reasoning model spending its whole budget on hidden thinking. The check is
+// shared with the discussion loop (see engine.IsReasoningStarved).
 func isReasoningStarved(msg *engine.ChatMessage) bool {
-	return msg != nil && msg.FinishReason == "length" && strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) == 0
+	return engine.IsReasoningStarved(msg)
 }
 
 // builderClient builds the builder's LLM client. It raises the output-token
@@ -794,7 +816,7 @@ func (s *builderState) handleToolCall(call engine.ToolCall, conn *models.DataSou
 		if errs.HasErrors() {
 			return vizpages.FormatValidationErrors(errs), false
 		}
-		preview, err := runVizPageBundleContext(context.Background(), b, conn, 0, params, "builder", s.cfg.Theme)
+		preview, err := runVizPageBundleWithAssets(context.Background(), b, conn, 0, params, "builder", s.cfg.Theme, s.userAssets)
 		if err != nil {
 			return "preview error: " + err.Error(), false
 		}

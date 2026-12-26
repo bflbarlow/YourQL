@@ -76,7 +76,9 @@ func PublishVizPage(ctx context.Context, id int64, opts PublishOptions) (*Publis
 
 	// hostShell=true: publish a DATA-FREE shell (see BuildVizPageBundle). Online
 	// injects the payload at serve time, so a refresh rewrites data.json only.
-	zipData, err := BuildVizPageBundle(id, includeData, true)
+	// redactDataSources=true: the published manifest's datasource descriptors carry
+	// driver/dialect + prompts only, never host/database (§8.9.9).
+	zipData, err := BuildVizPageBundle(id, includeData, true, true)
 	if err != nil {
 		return nil, err
 	}

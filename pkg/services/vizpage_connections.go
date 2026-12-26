@@ -10,7 +10,7 @@ import (
 )
 
 // ConnectionEntry is one logical connection in the application's catalog
-// (RBS §8.9). It maps a bundle's `connection:` name to a real data source. It
+// (HDVB §8.9). It maps a bundle's `connection:` name to a real data source. It
 // never carries a credential: credentials live with the data source record and
 // are resolved only when a connection is opened.
 type ConnectionEntry struct {
@@ -64,7 +64,7 @@ func LoadConnectionCatalog() (map[string]ConnectionEntry, error) {
 }
 
 // ResolveConnection returns the catalog entry for a logical name, or an error
-// when the host has no such connection (`source_unavailable`, RBS §8.9.3).
+// when the host has no such connection (`source_unavailable`, HDVB §8.9.3).
 func ResolveConnection(name string) (ConnectionEntry, error) {
 	catalog, err := LoadConnectionCatalog()
 	if err != nil {
@@ -129,7 +129,7 @@ func ConnectionCatalogForDisplay() ([]ConnectionEntry, error) {
 }
 
 // vizPageConnectionResolver resolves a bundle's logical connection names to
-// per-connection executors and placeholder styles (RBS §8.9). The page's bound
+// per-connection executors and placeholder styles (HDVB §8.9). The page's bound
 // data source is the default connection; any other name resolves through the
 // active data-source catalog, so one bundle may read from several databases.
 type vizPageConnectionResolver struct {
@@ -195,7 +195,7 @@ func (r *vizPageConnectionResolver) Resolve(name string) (vizpages.Executor, viz
 }
 
 // connectionPromptBlock tells the builder model which logical connections exist
-// and how to route queries (RBS §8.9), so it can name the right connection per
+// and how to route queries (HDVB §8.9), so it can name the right connection per
 // query. defaultName is the page's default connection (its data source).
 func connectionPromptBlock(defaultName, defaultDialect string) string {
 	entries, _ := ConnectionCatalogForDisplay()

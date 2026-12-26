@@ -9,3 +9,7 @@ frontend/package.json.md5
 
 # Private business/partner materials — not for the public repo
 documentation/private/
+
+# Local scratch / exported artifacts (not source)
+*.textClipping
+documentation/*.zip

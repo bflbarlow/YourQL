@@ -40,6 +40,14 @@ func (a *App) DeleteVizPage(id int64) error {
 	return services.DeleteVizPage(id)
 }
 
+// DuplicateVizPage creates an independent copy of a dashboard (name, artifacts,
+// data source, model, tags, parameters, and the last successful run). The
+// original is left untouched so it can be preserved while the copy is taken in
+// a new direction.
+func (a *App) DuplicateVizPage(id int64) (*models.VizPage, error) {
+	return services.DuplicateVizPage(id)
+}
+
 func (a *App) SetVizPagePinned(id int64, pinned bool) error {
 	return services.SetVizPagePinned(id, pinned)
 }
@@ -135,7 +143,7 @@ func (a *App) ListVizPageRuns(id int64, limit int) ([]*models.VizPageRun, error)
 	return services.ListVizPageRuns(id, limit)
 }
 
-// ListVizPageQueries returns a page's queries as individual files (RBS
+// ListVizPageQueries returns a page's queries as individual files (HDVB
 // queries/<name>.sql), for the per-query editor.
 func (a *App) ListVizPageQueries(id int64) ([]services.VizPageQueryFile, error) {
 	return services.ListVizPageQueries(id)
@@ -149,6 +157,42 @@ func (a *App) GetLastVizPageResult(id int64) (*vizpages.Payload, error) {
 
 func (a *App) GetVizPageRegistry() []services.LibraryEntry {
 	return services.VizPageRegistry()
+}
+
+// ListVizPageUserAssets returns a dashboard's authored assets (metadata only;
+// content is never sent to the frontend).
+func (a *App) ListVizPageUserAssets(id int64) ([]*models.VizPageUserAsset, error) {
+	return services.ListVizPageUserAssets(id)
+}
+
+// AddVizPageAssets opens a native multi-file picker and stores the chosen files
+// as assets of the dashboard, returning the resulting list and any per-file
+// problems. Uploads go through Go because the WKWebView ignores a programmatic
+// file input's blob download.
+func (a *App) AddVizPageAssets(id int64) (services.VizPageAssetAddResult, error) {
+	paths, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Add dashboard assets",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Assets (images, fonts, GeoJSON, JSON, CSS)", Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg;*.ico;*.bmp;*.woff;*.woff2;*.ttf;*.otf;*.json;*.geojson;*.csv;*.txt;*.css;*.md"},
+			{DisplayName: "All files", Pattern: "*.*"},
+		},
+	})
+	if err != nil {
+		return services.VizPageAssetAddResult{}, err
+	}
+	if len(paths) == 0 {
+		list, lerr := services.ListVizPageUserAssets(id)
+		if lerr != nil {
+			return services.VizPageAssetAddResult{}, lerr
+		}
+		return services.VizPageAssetAddResult{Assets: list}, nil
+	}
+	return services.AddVizPageUserAssetsFromPathsAndList(id, paths)
+}
+
+// DeleteVizPageUserAsset removes one authored asset from the dashboard.
+func (a *App) DeleteVizPageUserAsset(id, assetID int64) error {
+	return services.DeleteVizPageUserAsset(id, assetID)
 }
 
 // ---- Viz Pages: export ----
@@ -198,7 +242,7 @@ func (a *App) SaveVizPageHTML(id int64) string {
 // blob download (an <a download> click on a Blob URL) is ignored by the Wails
 // WKWebView, so the file would otherwise never land on disk.
 func (a *App) SaveVizPageBundle(id int64, includeData bool) string {
-	raw, err := services.BuildVizPageBundle(id, includeData, false)
+	raw, err := services.BuildVizPageBundle(id, includeData, false, false)
 	if err != nil {
 		return err.Error()
 	}
@@ -366,7 +410,7 @@ func (a *App) ExportVizPageCSV(id int64) (map[string]string, error) {
 
 // ExportVizPageBundle returns a base64-encoded deterministic zip bundle.
 func (a *App) ExportVizPageBundle(id int64, includeData bool) (string, error) {
-	raw, err := services.BuildVizPageBundle(id, includeData, false)
+	raw, err := services.BuildVizPageBundle(id, includeData, false, false)
 	if err != nil {
 		return "", err
 	}

@@ -14,6 +14,7 @@ type LLMProvider struct {
 	BaseURL        *string `json:"base_url,omitempty"`
 	IsDefault      bool    `json:"is_default"`
 	IsActive       bool    `json:"is_active"`
+	Archived       bool    `json:"archived"`
 	MaxTokens      *int    `json:"max_tokens,omitempty"`
 	ModelMaxTokens *int    `json:"model_max_tokens,omitempty"`
 	ContextWindow  *int    `json:"context_window,omitempty"`

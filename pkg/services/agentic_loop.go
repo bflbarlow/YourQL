@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"strings"
 
 	"YourQL/pkg/engine"
@@ -24,9 +25,20 @@ type ToolCallSummary = engine.ToolCallSummary
 // Tool definitions
 // ---------------------------------------------------------------------------
 
+// globalSchemaToolThreshold is the table count at or above which the full
+// column-level schema is always replaced by the list_tables/describe_table
+// tools instead of being inlined into the system prompt.
+const globalSchemaToolThreshold = 10
+
+// maxSystemPromptChars bounds the tool-calling system prompt. Beyond it the
+// inlined schema is swapped for the on-demand schema tools (see
+// buildToolSystemPrompt) so that the instructions, safety rules and chart
+// guidance that follow the schema are never truncated away.
+const maxSystemPromptChars = 16000
+
 // buildTools returns the tool definitions for the agentic loop, reading
 // descriptions from AgentLoopConfig (user overrides or hardcoded defaults).
-func buildTools(cfg *models.AgentLoopConfig, vizEnabled bool, schema *DataSchema, dbConnection *models.DataSource) []Tool {
+func buildTools(cfg *models.AgentLoopConfig, vizEnabled bool, schema *DataSchema, dbConnection *models.DataSource, skillsContent string) []Tool {
 	tools := []Tool{
 		{
 			Type: "function",
@@ -91,18 +103,14 @@ func buildTools(cfg *models.AgentLoopConfig, vizEnabled bool, schema *DataSchema
 		})
 	}
 
-	// On-demand schema tools: register list_tables and describe_table
-	// when the user has opted in via the ForceSchemaTools checkbox, or when
-	// the data source's schema size meets the global threshold (10 tables).
-	// Below the threshold without the checkbox, the full schema is sent in
-	// the system prompt instead — these tools are not needed.
-	const globalSchemaToolThreshold = 10
+	// On-demand schema tools: register list_tables and describe_table whenever
+	// the full column-level schema will not be inlined into the system prompt —
+	// the user's ForceSchemaTools opt-in, the global table threshold, or a
+	// schema so large that inlining it would overflow maxSystemPromptChars.
+	// schemaShouldUseTools is the single source of truth for this decision, so
+	// the prompt and the tool list can never disagree.
 	if schema != nil && dbConnection != nil {
-		forceTools := false
-		if cfg2, err := dbConnection.ParseConfig(); err == nil && cfg2.ForceSchemaTools {
-			forceTools = true
-		}
-		if forceTools || len(schema.Tables) >= globalSchemaToolThreshold {
+		if schemaShouldUseTools(cfg, schema, dbConnection, vizEnabled, skillsContent) {
 			tools = append(tools, Tool{
 				Type: "function",
 				Function: FunctionDef{
@@ -201,7 +209,7 @@ func buildToolMessages(t ToolTranscript) []ChatMessage {
 		}
 		out = append(out, ChatMessage{
 			Role:       "tool",
-			Content:    action.ResultPreview,
+			Content:    engine.ToolResultText(action.ResultPreview),
 			ToolCallID: fmt.Sprintf("hist_%d", i),
 			Name:       action.Tool,
 		})
@@ -264,6 +272,8 @@ func buildCompactSystemPrompt(schema *DataSchema, dbConnection *models.DataSourc
 		sb.WriteString("Dialect: double-quote identifiers, LIMIT 1000, sqlite_master\n")
 	case "SQL Server":
 		sb.WriteString("Dialect: bracket [identifier] quoting, SELECT TOP 1000, INFORMATION_SCHEMA\n")
+	case "databricks", "Databricks":
+		sb.WriteString("Dialect: backtick quoting, LIMIT 1000, catalog.schema.table names\n")
 	default:
 		sb.WriteString("Dialect: standard SQL quoting, LIMIT 1000\n")
 	}
@@ -279,12 +289,17 @@ func buildCompactSystemPrompt(schema *DataSchema, dbConnection *models.DataSourc
 }
 
 // ---------------------------------------------------------------------------
-// buildToolSystemPrompt — system prompt for the tool-calling protocol
-// ---------------------------------------------------------------------------
-
+// buildToolSystemPrompt returns the system prompt for the tool-calling
+// protocol, guaranteed to fit within maxSystemPromptChars.
+//
+// The column-level schema is by far the largest and most variable section, so
+// when inlining it would push the prompt past the budget the schema is instead
+// replaced by the table list plus the list_tables/describe_table tools. That
+// keeps the instructions, safety rules and chart guidance — which used to be
+// chopped off the end when the prompt was truncated from the tail — intact for
+// the model. schemaShouldUseTools mirrors the same decision so the prompt and
+// the tool list never disagree.
 func buildToolSystemPrompt(schema *DataSchema, hasDB bool, dbConnection *models.DataSource, vizEnabled bool, skillsContent string) string {
-	var sb strings.Builder
-
 	// Load agent loop config for user-overridable prompt sections.
 	cfg, cfgErr := GetAgentLoopConfig()
 	if cfgErr != nil {
@@ -302,6 +317,52 @@ func buildToolSystemPrompt(schema *DataSchema, hasDB bool, dbConnection *models.
 			return buildCompactSystemPrompt(schema, dbConnection, vizEnabled)
 		}
 	}
+
+	prompt := assembleToolSystemPrompt(cfg, schema, hasDB, dbConnection, vizEnabled, skillsContent, true)
+	if len(prompt) > maxSystemPromptChars {
+		reduced := assembleToolSystemPrompt(cfg, schema, hasDB, dbConnection, vizEnabled, skillsContent, false)
+		if len(reduced) < len(prompt) {
+			log.Printf("[AgenticLoop] system prompt %d chars exceeds %d — replacing the inlined schema with list_tables/describe_table tools (%d chars)",
+				len(prompt), maxSystemPromptChars, len(reduced))
+			prompt = reduced
+		}
+	}
+	if len(prompt) > maxSystemPromptChars {
+		// Safety net: still over budget, so what remains is prose (business
+		// rules, skills) rather than schema. Truncate explicitly and say so —
+		// the old note misleadingly blamed the schema and told the model the
+		// user's question would follow.
+		note := "\n\n[Note: this system prompt was truncated to fit the model's context window.]\n"
+		log.Printf("[AgenticLoop] system prompt still %d chars, over %d — truncating", len(prompt), maxSystemPromptChars)
+		prompt = prompt[:maxSystemPromptChars-len(note)] + note
+	}
+	return prompt
+}
+
+// schemaShouldUseTools reports whether the list_tables/describe_table tools
+// must be offered because the full column-level schema will not be inlined:
+// the user opted in via ForceSchemaTools, the table count meets the global
+// threshold, or inlining the schema would overflow the system-prompt budget.
+func schemaShouldUseTools(cfg *models.AgentLoopConfig, schema *DataSchema, dbConnection *models.DataSource, vizEnabled bool, skillsContent string) bool {
+	if schema == nil || dbConnection == nil || len(schema.Tables) == 0 {
+		return false
+	}
+	if cfg2, err := dbConnection.ParseConfig(); err == nil && cfg2.ForceSchemaTools {
+		return true
+	}
+	if len(schema.Tables) >= globalSchemaToolThreshold {
+		return true
+	}
+	inlined := assembleToolSystemPrompt(cfg, schema, true, dbConnection, vizEnabled, skillsContent, true)
+	return len(inlined) > maxSystemPromptChars
+}
+
+// assembleToolSystemPrompt builds the tool-calling system prompt. When
+// inlineSchema is false the column-level schema is replaced by the table list
+// and the on-demand schema tools; the caller decides that by size. The result
+// is not length-checked — buildToolSystemPrompt owns the budget.
+func assembleToolSystemPrompt(cfg *models.AgentLoopConfig, schema *DataSchema, hasDB bool, dbConnection *models.DataSource, vizEnabled bool, skillsContent string, inlineSchema bool) string {
+	var sb strings.Builder
 
 	if dbConnection != nil {
 		config, err := dbConnection.ParseConfig()
@@ -325,17 +386,21 @@ func buildToolSystemPrompt(schema *DataSchema, hasDB bool, dbConnection *models.
 	}
 
 	if hasDB && schema != nil && len(schema.Tables) > 0 {
-		// On-demand schema mode: when the user has opted in via
-		// ForceSchemaTools or the schema meets the global threshold,
-		// omit the full column-level schema and instruct the model
-		// to use list_tables/describe_table tools instead.
-		const globalSchemaToolThreshold = 10
-		forceTools := false
-		tmpCfg, tmpErr := dbConnection.ParseConfig()
-		if tmpErr == nil && tmpCfg.ForceSchemaTools {
-			forceTools = true
+		// Decide how the schema appears. inlineSchema is the caller's
+		// budget decision; the explicit opt-ins (ForceSchemaTools, the
+		// table threshold) force the tools section regardless.
+		useTools := !inlineSchema
+		if !useTools {
+			forceTools := false
+			tmpCfg, tmpErr := dbConnection.ParseConfig()
+			if tmpErr == nil && tmpCfg.ForceSchemaTools {
+				forceTools = true
+			}
+			if forceTools || len(schema.Tables) >= globalSchemaToolThreshold {
+				useTools = true
+			}
 		}
-		if forceTools || (len(schema.Tables) >= globalSchemaToolThreshold && tmpErr == nil && !tmpCfg.CompactPrompts) {
+		if useTools {
 			// Skip the full schema section — the model will use tools instead.
 			// Still include the table names + row counts so the model has
 			// enough context to decide whether to call describe_table.
@@ -519,11 +584,7 @@ func buildToolSystemPrompt(schema *DataSchema, hasDB bool, dbConnection *models.
 		sb.WriteString("\n")
 	}
 
-	prompt := sb.String()
-	if len(prompt) > 16384 {
-		prompt = prompt[:16000] + "\n\n[Note: schema truncated due to context limits. The user's question follows below.]\n"
-	}
-	return prompt
+	return sb.String()
 }
 
 // ---------------------------------------------------------------------------

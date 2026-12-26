@@ -31,7 +31,7 @@ meant to be **mirrored byte-for-byte** into each repo at
 | **R10** | Can you republish *fresh data* under the same artifacts? | **Yes — idempotency is by *version*, not bytes.** Same `bundle_hash` + a changed data fingerprint ⇒ replace **`data_json`** in place, keep the version, advance `data_updated_at` (§2.5). **Narrowed by R13** (the shell is never rewritten). | Raised by Local (data-freshness trap); Online adopted, with a content-fingerprint refinement. |
 | **R11** | Slugs collide across orgs — how are pages addressed? | **Serving URLs are tenant-qualified: `/p/{org}/{slug}` and `/pages/{org}/{slug}`** (plus `/frame`, `/sharing`). `slug` stays unique per org; each user gets one hidden, non-promotable **personal org**; membership moves to `memberships`. `GET /api/v1/me` gains `organizations`. Endpoints, scopes, hash, and bundle members are **unchanged**. | Online-proposed (live cross-org 404); Local review. **Amended 2026-12-08** (§5). |
 | **R12** | Which org does a publish target, and who may publish? | **The publish request may name its target organization** (`POST /api/v1/vizpages` field `organization_id`, an opaque string); omitted ⇒ the token's **active org** (backward compatible). Authorization is by **user membership**, not token binding: the caller must be a **publisher** of that org — an **admin**, or a member carrying the **`is_publisher`** capability on `memberships`. This **tightens** v1, where any member could publish. | Online-proposed (Local request); Local concurred. **Amended 2026-12-08** (§5). |
-| **R13** | Does a refresh rewrite the served document, and how does the served page get its data? | **No — a refresh rewrites only the payload.** The published `document.html` is an **immutable, data-free shell** (template + inlined libraries + frame bridge + SQL/footer), a pure function of `bundle_hash`; run rows live only in `data.json`. The host delivers the payload by **injecting one `<script type="application/json" id="report-payload">` element** into the shell at serve time (RBS §6.2's sanctioned fallback), so the frame stays **network-free**. The per-render nonce is dropped on the hosted path (`event.source === parent`). R10 narrows: same `bundle_hash` + changed fingerprint ⇒ replace **`data_json` only**. **No RBS amendment.** | Online-proposed; Local landed the desktop side and concurred **2026-12-11** (§2.11). |
+| **R13** | Does a refresh rewrite the served document, and how does the served page get its data? | **No — a refresh rewrites only the payload.** The published `document.html` is an **immutable, data-free shell** (template + inlined libraries + frame bridge + SQL/footer), a pure function of `bundle_hash`; run rows live only in `data.json`. The host delivers the payload by **injecting one `<script type="application/json" id="hdvb-payload">` element** into the shell at serve time (HDVB §6.2's sanctioned fallback), so the frame stays **network-free**. The per-render nonce is dropped on the hosted path (`event.source === parent`). R10 narrows: same `bundle_hash` + changed fingerprint ⇒ replace **`data_json` only**. **No HDVB amendment.** | Online-proposed; Local landed the desktop side and concurred **2026-12-11** (§2.11). |
 
 ---
 
@@ -155,7 +155,7 @@ would report "changed" for two runs with *identical rows*. The fingerprint is
 
 | `publish.mode` | Bundle must carry | v1 behaviour |
 |---|---|---|
-| `snapshot` | `data.json` **and** `document.html` (the shell), else `422 bundle_incomplete` | Served as the shell + an injected `#report-payload` element (§2.11) |
+| `snapshot` | `data.json` **and** `document.html` (the shell), else `422 bundle_incomplete` | Served as the shell + an injected `#hdvb-payload` element (§2.11) |
 | `live` | nothing (source-only is valid) | Accepted/stored; refresh gated by a `data_source_binding` |
 
 **Client flow.** On publish the desktop must ensure a **current run** for the
@@ -271,7 +271,7 @@ the data and **never** rebuilds the document.
 
 - **The split.** `document.html` is a **shell**: template + inlined libraries +
   frame bridge (+ SQL block/footer), with **no** run rows. `data.json` is the
-  **payload** (`report-payload/1`) — the run's rows. The shell is a pure function
+  **payload** (`hdvb-payload/1`) — the run's rows. The shell is a pure function
   of `bundle_hash`; the payload changes on every refresh.
 - **Desktop emission.** On the **publish** path (`PublishVizPage` →
   `BuildVizPageBundle(hostShell=true)`) the desktop emits the **data-free shell**
@@ -282,9 +282,9 @@ the data and **never** rebuilds the document.
   Online receives on publish is the shell.
 - **Delivery — element injection, not a fetch.** At serve time the host injects
   **one** element into the immutable shell:
-  `<script type="application/json" id="report-payload">{payload}</script>`. The
-  bridge reads `#report-payload` on load (immediately **and** on
-  `DOMContentLoaded`) and calls `__yourqlApply`. This is RBS §6.2's sanctioned
+  `<script type="application/json" id="hdvb-payload">{payload}</script>`. The
+  bridge reads `#hdvb-payload` on load (immediately **and** on
+  `DOMContentLoaded`) and calls `__yourqlApply`. This is HDVB §6.2's sanctioned
   server-side fallback: the frame performs **no** network request, `connect-src`
   stays `'none'`, and the sandbox is **not** widened with `allow-same-origin`.
   No new route is required.
@@ -302,9 +302,9 @@ the data and **never** rebuilds the document.
   `document_html`, `bundle_hash`, and the serving URL are untouched. Verified by
   the desktop: `document.html` is byte-identical with vs. without a run and
   deterministic across builds.
-- **No standard change.** RBS/1 already separates the page from the payload
+- **No standard change.** HDVB/1 already separates the page from the payload
   (`GET /r/{id}` vs. `/r/{id}/data.json`, §8.6; §7.3; §8.2; §8.5), so this is
-  **not** an RBS amendment.
+  **not** an HDVB amendment.
 - **Hash impact.** `document.html` is not an input to `bundle_hash`, so the shell
   can never move the idempotency key.
 - **Refresh wire (reserved).** The job wire (agent claim/complete, direct-source
@@ -354,7 +354,7 @@ One point remains; everything else is frozen.
 | O2 | Payload TTL | ✅ 90 days confirmed by both teams (§3). |
 | O3 | Online pins the shared `bundle_hash` vector | ✅ `services/vizpages/bundle_test.go:TestBundleHashVector` asserts `sha256:20ecdceb…1b818`. |
 | O5 | `document.html` member path | ✅ `<slug>/document.html`, same directory as `vizpage.yaml`. |
-| O6 | Online serve-side element injection (R13) | ✅ Implemented 2026-12-11 (`services/vizpages/render.go`; public + private-frame handlers); the shell is served with one `#report-payload` element and `connect-src` stays `'none'`. |
+| O6 | Online serve-side element injection (R13) | ✅ Implemented 2026-12-11 (`services/vizpages/render.go`; public + private-frame handlers); the shell is served with one `#hdvb-payload` element and `connect-src` stays `'none'`. |
 
 **Implementation (Online, 2026-12-08):** Phases 0–4 of the receive spec are
 implemented and covered by tests; Phase 5 is implemented to the v1 gate
@@ -406,13 +406,13 @@ implemented and covered by tests; Phase 5 is implemented to the v1 gate
 - **Amendment (2026-12-11) — immutable shell + separate payload (R13).** The
   published `document.html` is a **data-free shell** (a pure function of
   `bundle_hash`); run rows live only in `data.json`. Online delivers the payload
-  by **injecting one `#report-payload` element** into the shell at serve time, so
+  by **injecting one `#hdvb-payload` element** into the shell at serve time, so
   the frame performs no network request and the CSP/sandbox are unchanged. The
   hosted shell drops the per-render nonce (`event.source === parent`). A refresh
   replaces **`data_json` only** — `document_html` is never rebuilt. The desktop
   landed the publish-path shell (`BuildVizPageBundle(hostShell=true)`); local
-  Save-Bundle / export keep the baked document. **No RBS amendment** — the split
-  is already latent in RBS/1. Full model:
+  Save-Bundle / export keep the baked document. **No HDVB amendment** — the split
+  is already latent in HDVB/1. Full model:
   `documentation/ONLINE_DATA_REFRESHING.md` §5.12.
 
 ---

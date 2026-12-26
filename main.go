@@ -158,7 +158,10 @@ func main() {
 			Assets: assets,
 		},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
-		OnStartup:        app.startup,
+		// OpenInspectorOnStartup is only true in diagnostic builds compiled with
+		// the `devtools` build tag; production builds are unaffected.
+		Debug:     options.Debug{OpenInspectorOnStartup: openInspectorOnStartup()},
+		OnStartup: app.startup,
 		OnShutdown:       app.shutdown,
 		Mac: &mac.Options{
 			DisableZoom: false,

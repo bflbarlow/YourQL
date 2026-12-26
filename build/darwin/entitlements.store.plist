@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    Mac App Store distribution entitlements.
+
+    application-identifier + team-identifier are derived by Xcode from the
+    embedded provisioning profile. A manual codesign must set them explicitly,
+    or App Store Connect rejects the upload ("signature ... is missing an
+    application identifier but has an application identifier in the
+    provisioning profile", error 90886).
+  -->
+  <key>com.apple.application-identifier</key>
+  <string>7666LKBGG8.com.wails.yourql</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>7666LKBGG8</string>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <!-- Persist access to files the user picks (CSV/Excel data sources) across
+       launches via app-scoped security-scoped bookmarks. Required for any
+       bookmarkDataWithOptions:NSURLBookmarkCreationWithSecurityScope call. -->
+  <key>com.apple.security.files.bookmarks.app-scope</key>
+  <true/>
+</dict>
+</plist>

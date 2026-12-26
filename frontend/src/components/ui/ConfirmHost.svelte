@@ -11,6 +11,7 @@
   title={req?.title || ''}
   body={req?.body || ''}
   confirmLabel={req?.confirmLabel || 'Confirm'}
+  cancelLabel={req?.cancelLabel || 'Cancel'}
   danger={req?.danger || false}
   onconfirm={() => _resolve(true)}
   onclose={() => _resolve(false)}

@@ -35,6 +35,8 @@ type ghRelease struct {
 	TagName     string    `json:"tag_name"`
 	Body        string    `json:"body"`
 	PublishedAt string    `json:"published_at"`
+	Draft       bool      `json:"draft"`
+	Prerelease  bool      `json:"prerelease"`
 	Assets      []ghAsset `json:"assets"`
 }
 
@@ -82,8 +84,8 @@ func CheckForUpdate(appVersion string) (*UpdateInfo, error) {
 		return info, nil
 	}
 
-	// Fetch latest release from GitHub.
-	release, err := fetchLatestRelease()
+	// Fetch the newest applicable release from GitHub.
+	release, err := fetchLatestRelease(current)
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +141,27 @@ func CheckForUpdate(appVersion string) (*UpdateInfo, error) {
 	return info, nil
 }
 
-func fetchLatestRelease() (*ghRelease, error) {
-	resp, err := http.Get("https://api.github.com/repos/bflbarlow/YourQL/releases/latest")
+// releasesURL lists the repository's releases. We deliberately do NOT use
+// /releases/latest: that endpoint only returns the latest STABLE
+// (non-prerelease, non-draft) release, and returns 404 when the repository only
+// has pre-releases — which is the normal state during beta. Listing the
+// releases and choosing the newest ourselves works either way.
+const releasesURL = "https://api.github.com/repos/bflbarlow/YourQL/releases?per_page=100"
+
+// fetchLatestRelease lists the repository's releases and returns the newest
+// one applicable to the running build. Drafts are ignored. A pre-release is
+// only offered to a build that is itself a pre-release, so a stable install is
+// never nagged to jump onto a pre-release; when no release matches the build's
+// channel the newest release overall is used as a fallback.
+func fetchLatestRelease(current *semver.Version) (*ghRelease, error) {
+	req, err := http.NewRequest(http.MethodGet, releasesURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to build update request: %w", err)
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "YourQL-updater")
+
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to reach update server: %w", err)
 	}
@@ -150,11 +171,53 @@ func fetchLatestRelease() (*ghRelease, error) {
 		return nil, fmt.Errorf("update server returned HTTP %d", resp.StatusCode)
 	}
 
-	var release ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
+	var releases []ghRelease
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
 		return nil, fmt.Errorf("failed to parse release info: %w", err)
 	}
-	return &release, nil
+
+	best := selectLatestRelease(releases, current)
+	if best == nil {
+		return nil, fmt.Errorf("no published releases found")
+	}
+	return best, nil
+}
+
+// selectLatestRelease chooses the newest release applicable to a build running
+// at current. Drafts are ignored. A pre-release is only returned when the
+// running build is itself a pre-release, so a stable install is never nagged to
+// jump onto a pre-release; when no release matches the build's channel the
+// newest non-draft release overall is used as a fallback. Tags that cannot be
+// parsed as semver are ignored. Returns nil when there is nothing to choose.
+func selectLatestRelease(releases []ghRelease, current *semver.Version) *ghRelease {
+	wantPrerelease := current.Prerelease() != ""
+	var best, fallback *ghRelease
+	var bestVersion, fallbackVersion *semver.Version
+
+	for i := range releases {
+		r := &releases[i]
+		if r.Draft {
+			continue
+		}
+		v, err := semver.NewVersion(strings.TrimPrefix(r.TagName, "v"))
+		if err != nil {
+			continue
+		}
+		if fallbackVersion == nil || v.GreaterThan(fallbackVersion) {
+			fallback, fallbackVersion = r, v
+		}
+		if v.Prerelease() != "" && !wantPrerelease {
+			continue
+		}
+		if bestVersion == nil || v.GreaterThan(bestVersion) {
+			best, bestVersion = r, v
+		}
+	}
+
+	if best == nil {
+		best = fallback
+	}
+	return best
 }
 
 func fetchChecksum(checksumsURL, assetName string) (string, error) {

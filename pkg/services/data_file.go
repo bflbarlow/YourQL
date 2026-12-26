@@ -64,15 +64,28 @@ func (d *CSVFileDriver) BuildDSN(conn *models.DataSource) (string, error) {
 	return "file::memory:?cache=shared", nil
 }
 func (d *CSVFileDriver) GetSchema(conn *models.DataSource) (*DataSchema, error) {
-	return introspectCSV(filePathStr(conn))
+	var schema *DataSchema
+	err := WithFileReadAccess(conn, func(path string) error {
+		s, e := introspectCSV(path)
+		schema = s
+		return e
+	})
+	return schema, err
 }
 
 func (d *CSVFileDriver) PingNative(conn *models.DataSource) error {
-	return checkFile(filePathStr(conn))
+	return WithFileReadAccess(conn, checkFile)
 }
 func (d *CSVFileDriver) CloseNative(conn *models.DataSource) error { return nil }
 func (d *CSVFileDriver) QueryRowsNative(conn *models.DataSource, query string) ([]string, [][]interface{}, error) {
-	return queryCSVFile(filePathStr(conn), query)
+	var cols []string
+	var rows [][]interface{}
+	err := WithFileReadAccess(conn, func(path string) error {
+		c, r, e := queryCSVFile(path, query)
+		cols, rows = c, r
+		return e
+	})
+	return cols, rows, err
 }
 
 // ——— Excel File Driver ———
@@ -90,15 +103,28 @@ func (d *ExcelFileDriver) BuildDSN(conn *models.DataSource) (string, error) {
 	return "file::memory:?cache=shared", nil
 }
 func (d *ExcelFileDriver) GetSchema(conn *models.DataSource) (*DataSchema, error) {
-	return introspectExcel(filePathStr(conn))
+	var schema *DataSchema
+	err := WithFileReadAccess(conn, func(path string) error {
+		s, e := introspectExcel(path)
+		schema = s
+		return e
+	})
+	return schema, err
 }
 
 func (d *ExcelFileDriver) PingNative(conn *models.DataSource) error {
-	return checkFile(filePathStr(conn))
+	return WithFileReadAccess(conn, checkFile)
 }
 func (d *ExcelFileDriver) CloseNative(conn *models.DataSource) error { return nil }
 func (d *ExcelFileDriver) QueryRowsNative(conn *models.DataSource, query string) ([]string, [][]interface{}, error) {
-	return queryExcelFile(filePathStr(conn), query)
+	var cols []string
+	var rows [][]interface{}
+	err := WithFileReadAccess(conn, func(path string) error {
+		c, r, e := queryExcelFile(path, query)
+		cols, rows = c, r
+		return e
+	})
+	return cols, rows, err
 }
 
 // ——— Implementation ———

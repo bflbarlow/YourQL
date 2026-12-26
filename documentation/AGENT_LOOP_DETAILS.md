@@ -64,6 +64,7 @@ The loop takes two value types and has three injected dependencies:
 | `StreamingEnabled` | `bool` | Conversation setting | Streaming vs. blocking LLM calls |
 | `SummarizationTimeoutSeconds` | `int` | App setting `summarization_timeout_seconds` (default 120) | Separate timeout for summary LLM call |
 | `AgentConfig` | `*AgentLoopConfig` | DB-backed config with hardcoded defaults | All prompt strings, tool descriptions, response messages (see §12) |
+| `RetryWithoutReasoning` | `func() (LLMClient, bool)` | orchestrator (`discussion_engine.go`) | Returns a client for the same provider with hidden reasoning disabled. Called at most once per run, on the first reasoning-starved round (see §4.B Path B2). |
 
 ### 2.3 Injected Dependencies
 
@@ -146,14 +147,26 @@ Renders the pending final result (text above table + results) and terminates
 without surfacing the empty response to the user. The model's silence is
 accepted as "done" when a final query already exists.
 
-**Path B2 — No pending final — Context overflow:**
+**Path B2 — No pending final — Reasoning starvation:**
+If the round has the starvation signature — `FinishReason == "length"`, no
+content, no tool calls (`engine.IsReasoningStarved`) — a reasoning model has
+spent its entire output budget on hidden thinking. The loop retries the round
+once using the client from `LoopConfig.RetryWithoutReasoning` (reasoning
+disabled, provider never mutated). If the round starves again, or no retry
+client is available, the loop stops and emits the `reasoning_starved`
+clarification with `cfg.ResponseReasoningStarved`, which names the cause and
+the settings to change (Reasoning effort / Max Tokens / model). Retrying
+rather than falling through matters: the client layer no longer copies hidden
+reasoning into `Content`, so a starved round is a genuine empty round.
+
+**Path B3 — No pending final — Context overflow:**
 If `PromptTokens > 0`, `CompletionTokens == 0`, `ContextWindow` is known, and
 `PromptTokens >= ContextWindow * 90%`, the loop classifies this as
 `context_overflow` and calls `OutputHandler.EmitClarification(category,
 detail, cfg.ResponseContextOverflow)`. The user sees: "This question exceeds
 the model's context window. Try breaking it into smaller questions..."
 
-**Path B3 — No pending final — Generic empty response:**
+**Path B4 — No pending final — Generic empty response:**
 If the overflow conditions aren't met, classified as `empty_response`. The
 loop calls `OutputHandler.EmitClarification` with
 `cfg.ResponseEmptyTruncated`: "I received an incomplete response. Could you
@@ -611,11 +624,27 @@ Active skills are appended as `"## Additional Context (from Skills)"`
 followed by their Markdown content. Skills are user-defined prompt fragments
 toggleable per conversation.
 
-### 13.8 Prompt Truncation
+### 13.8 Prompt Budget
 
-If the assembled prompt exceeds **16,384 characters**, it's truncated to
-16,000 with a note: "[Note: schema truncated due to context limits. The
-user's question follows below.]"
+The column-level schema is the largest and most variable part of the prompt,
+so it — not the prompt tail — is what gets reduced when the prompt would
+exceed `maxSystemPromptChars` (**16,000** chars).
+
+1. The prompt is first assembled with the full schema inlined.
+2. If it is over budget, it is re-assembled with the schema replaced by the
+   table list (`## Available Tables`) and the `list_tables`/`describe_table`
+   tools. `schemaShouldUseTools` makes the same decision for the tool list, so
+   the prompt and the registered tools always agree.
+3. Only if the prompt is *still* over budget (i.e. the prose itself — business
+   rules and skills — does not fit) is it truncated, with an honest note:
+   "[Note: this system prompt was truncated to fit the model's context
+   window.]"
+
+Historically the prompt was truncated from the tail at 16,000 chars with a
+note claiming the schema was truncated "and the user's question follows
+below". That cut off the instructions, exploration safety rules and chart
+guidance that follow the schema, and the note misled the model (it would
+report that no question had been provided). See `RISK_ANALYSIS_LOG.md`.
 
 ### 13.9 Compact Prompt Mode
 
@@ -645,6 +674,13 @@ are replayed via `buildToolMessages`: each non-respond action becomes an
 assistant tool-call + a tool-result message pair with freshly minted IDs
 (`hist_0`, `hist_1`, ...). This allows the model to see what queries it ran
 and what came back without needing the full conversation message content.
+
+A tool result that produced no text (for example `render_chart`) is replayed as
+`engine.EmptyToolResult` (`(no output)`) via `engine.ToolResultText`. Tool-role
+messages must always carry a string `content`: some OpenAI-compatible providers
+reject a request with a missing one (`text content parts must carry a string
+"text"`), which used to abort the whole turn. The same guard is applied in the
+OpenAI wire encoders (`toOpenAIWireMessages`, `toOpenAIMessages`).
 
 ---
 

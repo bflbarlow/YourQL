@@ -41,6 +41,14 @@ type pendingFinalResult struct {
 	respondText        string
 }
 
+// IsReasoningStarved reports whether a round was killed by the output-token
+// limit before it could produce any answer or tool call — the signature of a
+// reasoning model spending its entire budget on hidden thinking
+// (finish_reason=length with no content and no tool calls).
+func IsReasoningStarved(msg *ChatMessage) bool {
+	return msg != nil && msg.FinishReason == "length" && strings.TrimSpace(msg.Content) == "" && len(msg.ToolCalls) == 0
+}
+
 // Run executes the tool-calling loop. It is a pure function of its inputs
 // plus the injected dependencies.
 //
@@ -74,6 +82,12 @@ func (a *AgenticLoop) Run(ctx context.Context, input LoopInput, config LoopConfi
 	var toolsThisRound int
 	var lastQueryHadError bool
 	var renderChartNeedsRetry bool
+	// Reasoning-starvation recovery state. The client is held in a local so a
+	// retry can swap it for a reasoning-disabled one without mutating the
+	// shared AgenticLoop (which concurrent conversations also use).
+	client := a.LLMClient
+	starvedRounds := 0
+	reasoningEscalated := false
 	totalRoundCap := config.TotalRoundCap
 	if totalRoundCap <= 0 {
 		totalRoundCap = maxExplorationRounds + maxErrorRetries + 4
@@ -102,9 +116,9 @@ func (a *AgenticLoop) Run(ctx context.Context, input LoopInput, config LoopConfi
 				}
 				input.OnStream(ev)
 			}
-			response, _, rawResponse, llmErr = a.LLMClient.ChatCompletionWithToolsStreaming(ctx, messages, tools, wrappedStream)
+			response, _, rawResponse, llmErr = client.ChatCompletionWithToolsStreaming(ctx, messages, tools, wrappedStream)
 		} else {
-			response, _, rawResponse, llmErr = a.LLMClient.ChatCompletionWithTools(ctx, messages, tools)
+			response, _, rawResponse, llmErr = client.ChatCompletionWithTools(ctx, messages, tools)
 		}
 		if llmErr != nil {
 			log.Printf("[AgenticLoop] LLM call FAILED round=%d elapsed=%v messages=%d: %v",
@@ -196,6 +210,30 @@ func (a *AgenticLoop) Run(ctx context.Context, input LoopInput, config LoopConfi
 				}
 				return nil, nil
 			}
+
+			// Reasoning starvation: the model spent its whole output budget on
+			// hidden reasoning rather than an answer (common with GLM/DeepSeek
+			// via OpenRouter when max_tokens is small). Retry the round once with
+			// reasoning disabled; if it starves again — or no retry client is
+			// available — stop with a message that names the cause and the fix
+			// instead of quietly surfacing a truncated reply.
+			if IsReasoningStarved(response) {
+				starvedRounds++
+				if !reasoningEscalated && config.RetryWithoutReasoning != nil {
+					if retryClient, ok := config.RetryWithoutReasoning(); ok && retryClient != nil {
+						client = retryClient
+						reasoningEscalated = true
+						log.Printf("[AgenticLoop] Round %d starved on hidden reasoning — retrying with reasoning disabled", round)
+						round-- // re-run this round with the new client
+						continue
+					}
+				}
+				return a.emitClarification("reasoning_starved",
+					fmt.Sprintf("model produced no answer across %d starved round(s) (finish_reason=length, no content, no tool call)", starvedRounds),
+					cfg.ResponseReasoningStarved, input)
+			}
+			starvedRounds = 0
+
 			category := "empty_response"
 			detail := "model returned 0 tokens and no tool calls"
 			clarMsg := cfg.ResponseEmptyTruncated
@@ -208,6 +246,11 @@ func (a *AgenticLoop) Run(ctx context.Context, input LoopInput, config LoopConfi
 			}
 			return a.emitClarification(category, detail, clarMsg, input)
 		}
+
+		// A round that produced tool calls is a productive round, so the
+		// starvation counter — which must only fire on consecutive starved
+		// rounds — is reset here.
+		starvedRounds = 0
 
 		for toolIdx, tc := range response.ToolCalls {
 			if maxToolsPerRound > 0 && tc.Function.Name == "query_database" {

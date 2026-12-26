@@ -1,9 +1,9 @@
 # YourQL — Release & Deployment Guide
 
-> **Version:** 0.4.8  
-> **Last updated:** 2026-12-15
+> **Version:** 0.5.0  
+> **Last updated:** 2026-12-25
 
-> **Note (v0.4.8):** Per `AGENT_READ_FIRST.md` §3.8, `main.go`'s default
+> **Note (v0.5.0):** Per `AGENT_READ_FIRST.md` §3.8, `main.go`'s default
 > remains `"dev"` — never hardcode a real version there. The shipped version
 > comes exclusively from the ldflags injection of the git tag.
 
@@ -19,7 +19,7 @@ There is exactly one place the version number is stored in source code:
 
 | File | Line | What |
 |---|---|---|
-| `main.go` | `var appVersion = "0.4.0"` | Default for `wails dev`. Overridden at build time by ldflags. |
+| `main.go` | `var appVersion = "dev"` | Default for `wails dev`. Overridden at build time by ldflags. |
 
 There is no version string in the frontend. The About page calls
 `GetAppVersion()` on mount, which returns this Go variable.
@@ -85,22 +85,25 @@ Decide what the new version is. Follow semver:
 
 | Bump | Example | When |
 |---|---|---|
-| Patch | `0.4.0` → `0.4.1` | Bug fixes, safety improvements |
-| Minor | `0.4.0` → `0.5.0` | New features, new drivers, additive schema |
+| Patch | `0.5.0` → `0.5.1` | Bug fixes, safety improvements |
+| Minor | `0.5.0` → `0.6.0` | New features, new drivers, additive schema |
 | Major | `0.x.x` → `1.0.0` | First stable public release |
 
-For this document, we'll use `0.4.1` as the example. Replace with your actual
+For this document, we'll use `0.5.0` as the example. Replace with your actual
 version.
 
-### Step 2 — Update Version in Source
+### Step 2 — Record the Version
 
-```bash
-# Edit main.go: change the default version string
-#   var appVersion = "0.4.0"   →   var appVersion = "0.4.1"
-```
+The version is **not** stored in source. Leave `main.go`'s default as `"dev"`
+(per `AGENT_READ_FIRST.md` §3.8); the real version is injected from the git tag
+at build time. So "updating the version" means:
 
-Also update the version header at the top of this document and in
-`README.md`'s About-page description if applicable.
+1. Move the `[Unreleased]` section of `CHANGELOG.md` under a new
+   `## [<version>] — <date>` heading.
+2. Add `release-notes/v<version>.md`.
+3. Update the version header at the top of this document and
+   `documentation/operations/MSIX_PACKAGING.md`.
+4. Tag the release (Step 4) — that tag is the version.
 
 ### Step 3 — Update Changelog / Release Notes
 
@@ -110,7 +113,7 @@ try to reconstruct them from git commits later.
 
 Template:
 ```markdown
-## What's New in v0.4.1
+## What's New in v0.5.0
 
 ### 🐛 Fixed
 - ...
@@ -127,18 +130,18 @@ Template:
 ```bash
 git add main.go
 # Add any other files you changed (README, this doc, changelog)
-git commit -m "Release v0.4.1"
-git tag v0.4.1
+git commit -m "Release v0.5.0"
+git tag v0.5.0
 ```
 
-The tag **must** start with `v` (e.g., `v0.4.1`). The build scripts use
+The tag **must** start with `v` (e.g., `v0.5.0`). The build scripts use
 `git describe --tags --abbrev=0` which looks for the most recent `v*` tag.
 
 ### Step 5 — Push
 
 ```bash
 git push origin main
-git push origin v0.4.1
+git push origin v0.5.0
 ```
 
 ### Step 6 — Build for macOS
@@ -146,42 +149,180 @@ git push origin v0.4.1
 Run on a Mac. This produces the `.app` bundle and packages it as a `.dmg`.
 
 ```bash
-# Build the universal binary
-wails build -platform darwin/universal -clean \
+# Build the universal binary.
+# -tags minicore_disabled: see "Snowflake minicore" below — required on macOS.
+wails build -platform darwin/universal -clean -tags minicore_disabled \
     -ldflags "-X main.appVersion=$(git describe --tags --abbrev=0)"
 
 # Create the DMG
 hdiutil create -volname "YourQL" \
     -srcfolder build/bin/YourQL.app \
     -ov -format UDZO \
-    build/bin/YourQL-0.4.1-darwin-universal.dmg
+    build/bin/YourQL-0.5.0-darwin-universal.dmg
 ```
 
 **If you have an Apple Developer account (signing + notarization):**
 
+Signing is scripted. One-time setup:
+
 ```bash
-# Sign the .app
-codesign --deep --force --verify --verbose \
-    --sign "Developer ID Application: <Your Name> (<Team ID>)" \
-    build/bin/YourQL.app
-
-# Sign and notarize the DMG
-codesign --force --verify --verbose \
-    --sign "Developer ID Application: <Your Name> (<Team ID>)" \
-    build/bin/YourQL-0.4.1-darwin-universal.dmg
-
-xcrun notarytool submit build/bin/YourQL-0.4.1-darwin-universal.dmg \
-    --apple-id "<apple-id>" \
-    --team-id "<Team ID>" \
-    --password "<app-specific-password>" \
-    --wait
-
-xcrun stapler staple build/bin/YourQL-0.4.1-darwin-universal.dmg
+# 1. Install your "Developer ID Application" certificate in the login keychain.
+# 2. Store notarization credentials once (app-specific password):
+xcrun notarytool store-credentials yourql-notary \
+    --apple-id "<apple-id>" --team-id "<TeamID>" \
+    --password "<app-specific-password>"
 ```
 
-**If you don't have an Apple Developer account:** The unsigned DMG will trigger
-Gatekeeper. Users can bypass it by right-clicking → Open. Document this in the
-release notes.
+Then, per release (the script signs the `.app`, notarizes + staples it, builds
+the DMG, then signs, notarizes + staples the DMG):
+
+```bash
+wails build -platform darwin/universal -clean -tags minicore_disabled \
+    -ldflags "-X main.appVersion=$(git describe --tags --abbrev=0)"
+
+scripts/sign-notarize-macos.sh          # add --check to only report readiness
+```
+
+**Snowflake minicore (`-tags minicore_disabled`) — required on macOS.**
+The gosnowflake driver embeds a native library (`libsf_mini_core_*.dylib`) into
+the binary via `go:embed` and, at runtime, writes it to a temp dir and
+`dlopen()`s it. That runtime-extracted copy is **unsigned**, so Gatekeeper /
+App Review blocks launch with:
+
+> Apple could not verify "libsf_mini_core_darwin_arm64.dylib" is free of malware…
+
+Building with `-tags minicore_disabled` excludes the embed entirely (the
+gosnowflake provider file is guarded by `//go:build !minicore_disabled`); the
+driver transparently falls back to its pure-Go path. minicore is only a
+performance/telemetry extra, so functionality is unaffected. Verify the dylib is
+gone before shipping: `strings build/bin/YourQL.app/Contents/MacOS/YourQL | grep -c libsf_mini_core` must be `0`.
+
+The script signs with the hardened runtime and
+`build/darwin/entitlements.plist` (WKWebView needs the JIT entitlement), and
+**does not** use the deprecated `codesign --deep`. It aborts if notarization is
+not `Accepted`, and finishes with an `spctl` assessment.
+
+**Verifying:** `spctl -a -vvv build/bin/YourQL.app` should print `accepted`, and
+`xcrun stapler validate` should pass for both the `.app` and the `.dmg`.
+(Note: `stapler` requires full Xcode; with CLT-only, use `spctl` and check the
+staple via `xcrun notarytool history`.)
+
+**What is one-time vs. per-release:**
+
+| Item | Scope |
+|---|---|
+| Developer ID Application certificate (7666LKBGG8) | One-time; valid ~5 years. Renews appear in keychain as a new identity — update `SIGN_IDENTITY` in the script if the name changes. |
+| notarytool profile `yourql-notary` | One-time, until the app-specific password is revoked/rotated. |
+| `build/darwin/entitlements.plist` | Only changes when app capabilities change. |
+| **Notarization submission** | **Every release, and every binary change.** Notarization is per-artifact: any change to the code, the ldflags-injected version, entitlements, or frontend assets produces a new binary that Apple must re-approve. There is no way to reuse a previous staple. |
+
+**Rule of thumb:** if `build/bin/YourQL.app/Contents/MacOS/YourQL` changed at all,
+the DMG must be re-signed, re-notarized, and re-stapled — i.e., rerun
+`scripts/sign-notarize-macos.sh` after every build. Notarization takes ~5–15 min
+(Apple-side); the script polls until `Accepted` and aborts otherwise.
+
+**Gotcha — version string:** the app's displayed version comes **only** from the
+`-ldflags "-X main.appVersion=$(git describe --tags --abbrev=0)"` injection at
+build time. A plain `wails build` ships a binary with no version. Always use the
+ldflags form, and verify with `strings .../YourQL | grep <version>` before
+notarizing — notarizing a mis-versioned binary burns a submission.
+
+**If you don't have an Apple Developer account:** The unsigned (ad-hoc) DMG will
+trigger Gatekeeper. On macOS 15+ the old right-click → Open bypass was removed;
+users must open **System Settings → Privacy & Security → Open Anyway**, or run:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/YourQL.app
+```
+
+Document whichever applies in the release notes.
+
+### Step 6b — Mac App Store track (separate distribution)
+
+The MAS version is a **different track** from the Developer ID DMG above. It is
+NOT distributed as a DMG: Apple delivers it via App Store Connect, and Apple's
+review replaces notarization/Gatekeeper entirely.
+
+**Two tracks, side by side:**
+
+| | Developer ID (current) | Mac App Store |
+|---|---|---|
+| Cert | Developer ID Application | Apple Distribution |
+| Entitlements | `build/darwin/entitlements.plist` (hardened-runtime relaxations, **not sandboxed**) | `build/darwin/entitlements.store.plist` (**sandboxed** + network.client + files.user-selected) |
+| Artifact | `.dmg` (notarized + stapled) | `.pkg` (uploaded via Transporter/altool) |
+| Gate check | Apple notarization (~5–15 min) | App Store review (1–3 days, per release) |
+| Updates | in-app `CheckForUpdate` (GitHub Releases API) | Mac App Store (in-app updater must be disabled) |
+| Bundle ID | `com.wails.yourql` | same ID — one App Store Connect record serves both |
+
+**One-time setup:**
+1. App Store Connect → My Apps → **+** → New App → set bundle ID `com.wails.yourql`.
+2. "Apple Distribution" certificate installed in login keychain (done — identity `E5C3041E...`).
+3. **Mac App Store provisioning profile** for `com.wails.yourql`
+   (developer.apple.com → Profiles → **+** → *Mac App Store*), downloaded to
+   `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (or pass
+   `MAS_PROFILE=<path>`). Note: on macOS profiles live under Xcode's developer
+   library, not the iOS `~/Library/MobileDevice/Provisioning Profiles/` folder
+   (the script checks both). Unlike the Developer ID track, the MAS submission
+   build MUST embed this at `Contents/embedded.provisionprofile` — Apple
+   re-signs and strips it from the installed app, so it is absent on shipping
+   copies but required to upload. `scripts/build-mas.sh` embeds it automatically
+   (and fails preflight without it).
+4. App-specific password for uploads (same one used for notarytool works).
+
+**Sandboxing consequences (the real work, not packaging):**
+- `~/.yourql/yourql.db` resolves inside the app sandbox container
+  (`~/Library/Containers/com.wails.yourql/Data/...`). Existing users do **not**
+  automatically keep their database, so the app ships a **one-time import flow**
+  (implemented): on the first sandboxed launch it offers to copy an existing
+  `yourql.db` into the container via a native open panel
+  (`pkg/services/mas_migration.go`, `NeedsDatabaseImport` /
+  `PickAndImportDatabase` / `SkipDatabaseImport`). Choosing "Start fresh" writes
+  a marker (`.mas_db_import_offered`) so the prompt is not shown again; the user
+  can still switch databases later via Settings. The import **replaces** the
+  freshly-created empty container database (startup auto-creates + migrates it
+  before the prompt appears).
+- **File data sources (CSV/Excel) need a picker + bookmarks.** A typed path is
+  useless under the sandbox (`open …: operation not permitted`): the app may
+  only read a file the user granted via NSOpenPanel, and only for the life of
+  the process unless the grant is persisted. So the CSV/Excel file field has a
+  **Browse…** button (`App.PickDataFile`) that opens the panel and captures an
+  **app-scoped security-scoped bookmark** (entitlement
+  `com.apple.security.files.bookmarks.app-scope`), stored in the
+  `data_sources.file_bookmark` column via its own queries
+  (`pkg/services/file_access.go`, `security_scoped_darwin.go`). The file
+  drivers replay it through `WithFileReadAccess` before every open. Data
+  sources imported from the Developer ID build carry unusable absolute paths —
+  the user must re-pick each file once with Browse….
+- User-picked database files work via `com.apple.security.files.user-selected.read-write`
+  (NSOpenPanel grants access). The database import copies the file into the
+  container so it survives across launches without a bookmark.
+- **Home directory: use `$HOME`, not `os/user`.** The sandbox redirects
+  `$HOME` (and `NSHomeDirectory()`) into the container, but `getpwuid` — which
+  `os/user.Current()` uses — still reports the real, sandbox-unwritable home.
+  Using `os/user` gave `unable to open database file (14)`. `models.HomeDir()`
+  reads `os.UserHomeDir()` (i.e. `$HOME`) first for exactly this reason; keep
+  new path code on it. (`ps eww` misleadingly shows the un-rewritten `HOME`,
+  because the sandbox interposes `getenv` rather than mutating `environ`.)
+- WKWebView needs `com.apple.security.network.client` (already in the store plist).
+- `CheckForUpdate`/`DownloadUpdate` (app.go) must be no-ops or hidden in MAS
+  builds — the store handles updates. Gate on a build flag or runtime sandbox check.
+
+**Per-release:**
+```bash
+scripts/build-mas.sh           # preflight + build + sandbox-sign + .pkg
+scripts/build-mas.sh --check  # readiness only
+pkgutil --check-signature build/bin/YourQL-MAS.pkg   # verify installer signature
+```
+
+`build-mas.sh` also builds with `-tags minicore_disabled` (see Step 6) and stamps
+a unique `CFBundleVersion` (`git rev-list --count HEAD`, override with
+`BUILD_NUMBER=…`). App Store Connect rejects a build number it has already
+processed, and `CFBundleShortVersionString` stays fixed between re-submissions,
+so the build number must change on every upload.
+
+**Upload:** use **Transporter** (or Xcode's *Distribute App* flow) with
+`build/bin/YourQL-MAS.pkg`. `xcrun altool` is legacy/deprecated and is prone to
+App Store Connect authentication problems — prefer Transporter.
 
 ### Step 7 — Build for Windows
 
@@ -221,9 +362,9 @@ workflow, otherwise the tag push is ignored):
 
 ```bash
 git checkout main
-git tag -f -a v0.4.7 -m "YourQL v0.4.7"
-git push origin --delete v0.4.7
-git push origin v0.4.7
+git tag -f -a v0.5.0 -m "YourQL v0.5.0"
+git push origin --delete v0.5.0
+git push origin v0.5.0
 ```
 
 **Signing:** MSIX must be signed. Without the `MSIX_CERT_BASE64` /
@@ -232,7 +373,7 @@ still succeeds but produces a **self-signed** package (sideloading/dev only).
 For public distribution set those repo secrets/vars to your EV/Authenticode
 certificate and matching `CN=` publisher.
 
-Output: `scripts/YourQL-0.4.7-x64.msix` (SHA256 printed by the workflow's
+Output: `scripts/YourQL-0.5.0-x64.msix` (SHA256 printed by the workflow's
 "Compute SHA256" step). Add it to `checksums.txt` and upload alongside the
 other artifacts.
 
@@ -256,9 +397,9 @@ correct WebKit dependencies. It injects the version via ldflags automatically
 ```bash
 cd build/bin
 shasum -a 256 \
-    YourQL-0.4.1-darwin-universal.dmg \
-    YourQL-0.4.1-amd64-installer.exe \
-    YourQL-0.4.1-x86_64.AppImage \
+    YourQL-0.5.0-darwin-universal.dmg \
+    YourQL-0.5.0-amd64-installer.exe \
+    YourQL-0.5.0-x86_64.AppImage \
     > checksums.txt
 cd ../..
 ```
@@ -266,13 +407,13 @@ cd ../..
 ### Step 10 — Create GitHub Release
 
 1. Go to https://github.com/bflbarlow/YourQL/releases → **Draft a new release**.
-2. Choose the `v0.4.1` tag.
-3. Title: `YourQL v0.4.1`
+2. Choose the `v0.5.0` tag.
+3. Title: `YourQL v0.5.0`
 4. Paste your release notes.
 5. Upload these four files:
-   - `build/bin/YourQL-0.4.1-darwin-universal.dmg`
-   - `build/bin/YourQL-0.4.1-amd64-installer.exe`
-   - `build/bin/YourQL-0.4.1-x86_64.AppImage`
+   - `build/bin/YourQL-0.5.0-darwin-universal.dmg`
+   - `build/bin/YourQL-0.5.0-amd64-installer.exe`
+   - `build/bin/YourQL-0.5.0-x86_64.AppImage`
    - `build/bin/checksums.txt`
 6. Click **Publish release**.
 
@@ -283,19 +424,19 @@ machine (or VM):
 
 **macOS:**
 - [ ] Download the DMG, mount it, drag `.app` to `/Applications`.
-- [ ] Launch the app. If unsigned, verify right-click → Open works.
-- [ ] About page shows `Version v0.4.1`.
+- [ ] Launch the app. Signed/notarized builds open with no prompt; otherwise use System Settings → Privacy & Security → Open Anyway (right-click → Open was removed in macOS 15).
+- [ ] About page shows `Version v0.5.0`.
 - [ ] Create a conversation, send a message, get a response.
 
 **Windows:**
 - [ ] Download and run the installer.
 - [ ] Start Menu shortcut works.
-- [ ] About page shows `Version v0.4.1`.
+- [ ] About page shows `Version v0.5.0`.
 - [ ] Create a conversation, send a message, get a response.
 
 **Linux:**
 - [ ] Download the AppImage, `chmod +x`, run it.
-- [ ] About page shows `Version v0.4.1`.
+- [ ] About page shows `Version v0.5.0`.
 - [ ] Create a conversation, send a message, get a response.
 
 ---
@@ -306,28 +447,28 @@ machine (or VM):
 
 The ldflags didn't take effect. Rebuild and verify:
 ```bash
-wails build -ldflags "-X main.appVersion=v0.4.1"
+wails build -ldflags "-X main.appVersion=v0.5.0"
 ```
 Then check the binary:
 ```bash
-strings build/bin/YourQL.app/Contents/MacOS/YourQL | grep "0.4.1"
+strings build/bin/YourQL.app/Contents/MacOS/YourQL | grep "0.5.0"
 ```
 
 ### Critical bug discovered after release
 
 1. Edit the GitHub Release to add a warning at the top of the release notes.
 2. Direct users to download the previous version.
-3. Cut a patch release (`v0.4.2`) with the fix.
+3. Cut a patch release (`v0.5.1`) with the fix.
 4. `~/.yourql/yourql.db` uses only additive migrations, so the old binary can
    still read the database — it ignores any new columns.
 
 ### Forgot to tag before building
 
-The ldflags fall back to the `main.go` default (`0.4.0`). This is wrong — the
+The ldflags fall back to the `main.go` default (`"dev"`). This is wrong — the
 binary will show the old version. Rebuild with the correct tag:
 ```bash
-git tag v0.4.1
-wails build -ldflags "-X main.appVersion=v0.4.1" ...
+git tag v0.5.0
+wails build -ldflags "-X main.appVersion=v0.5.0" ...
 ```
 
 ---
@@ -335,25 +476,22 @@ wails build -ldflags "-X main.appVersion=v0.4.1" ...
 ## 5. Quick Reference Card
 
 ```bash
-# === CUT A RELEASE (example: v0.4.1) ===
+# === CUT A RELEASE (example: v0.5.0) ===
 
-# 1. Update version in main.go: var appVersion = "0.4.1"
+# 1. Update version in main.go: var appVersion = "0.5.0"
 # 2. Write release notes
 
 # 3. Commit and tag
 git add main.go
-git commit -m "Release v0.4.1"
-git tag v0.4.1
+git commit -m "Release v0.5.0"
+git tag v0.5.0
 git push origin main --tags
 
 # 4. Build all platforms
 # macOS (on a Mac)
 wails build -platform darwin/universal -clean \
     -ldflags "-X main.appVersion=$(git describe --tags --abbrev=0)"
-hdiutil create -volname "YourQL" \
-    -srcfolder build/bin/YourQL.app \
-    -ov -format UDZO \
-    build/bin/YourQL-0.4.1-darwin-universal.dmg
+scripts/sign-notarize-macos.sh   # signs, notarizes + staples the .app and builds/signs/notarizes the .dmg
 
 # Windows (cross-compile from Mac or on Windows)
 wails build -platform windows/amd64 -nsis -clean \
@@ -364,7 +502,7 @@ wails build -platform windows/amd64 -nsis -clean \
 
 # 5. Checksums
 cd build/bin
-shasum -a 256 YourQL-0.4.1-* > checksums.txt
+shasum -a 256 YourQL-0.5.0-* > checksums.txt
 cd ../..
 
 # 6. Create GitHub Release and upload all four files

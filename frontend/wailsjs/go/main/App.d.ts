@@ -9,7 +9,13 @@ export function AddTagToConversation(arg1:number,arg2:string):Promise<void>;
 
 export function AddTagToVizPage(arg1:number,arg2:string):Promise<void>;
 
+export function AddVizPageAssets(arg1:number):Promise<services.VizPageAssetAddResult>;
+
 export function ArchiveConversation(arg1:number):Promise<void>;
+
+export function ArchiveDataSource(arg1:number,arg2:boolean):Promise<void>;
+
+export function ArchiveLLMProvider(arg1:number,arg2:boolean):Promise<void>;
 
 export function BuildVizPage(arg1:services.VizPageBuilderConfig):Promise<services.VizPageBuilderResult>;
 
@@ -57,11 +63,15 @@ export function DeleteSkill(arg1:number):Promise<void>;
 
 export function DeleteVizPage(arg1:number):Promise<void>;
 
+export function DeleteVizPageUserAsset(arg1:number,arg2:number):Promise<void>;
+
 export function DetectModelMaxTokens(arg1:number):Promise<number>;
 
 export function DownloadUpdate(arg1:string,arg2:string):Promise<void>;
 
 export function DuplicateConversation(arg1:number):Promise<models.Conversation>;
+
+export function DuplicateVizPage(arg1:number):Promise<models.VizPage>;
 
 export function ExportConversationHTML(arg1:number):Promise<string>;
 
@@ -131,6 +141,8 @@ export function GetVizPagePublication(arg1:number):Promise<models.VizPagePublica
 
 export function GetVizPageRegistry():Promise<Array<services.LibraryEntry>>;
 
+export function IsAppStoreBuild():Promise<boolean>;
+
 export function ListAllTags():Promise<Array<string>>;
 
 export function ListConnections():Promise<Array<main.ConnectionInfo>>;
@@ -151,13 +163,21 @@ export function ListVizPageQueries(arg1:number):Promise<Array<services.VizPageQu
 
 export function ListVizPageRuns(arg1:number,arg2:number):Promise<Array<models.VizPageRun>>;
 
+export function ListVizPageUserAssets(arg1:number):Promise<Array<models.VizPageUserAsset>>;
+
 export function ListVizPages(arg1:boolean):Promise<Array<models.VizPage>>;
 
 export function MigrateGoogleAuthConfig(arg1:string,arg2:number):Promise<void>;
 
+export function NeedsDatabaseImport():Promise<boolean>;
+
 export function OpenOnlineTokenPage():Promise<void>;
 
 export function PerformUpgradeRestart():Promise<void>;
+
+export function PickAndImportDatabase():Promise<string>;
+
+export function PickDataFile():Promise<string>;
 
 export function PickExistingDatabaseFile():Promise<string>;
 
@@ -224,6 +244,8 @@ export function ShouldShowGettingStarted():Promise<boolean>;
 export function SignInOnline():Promise<Record<string, any>>;
 
 export function SignOutOnline():Promise<void>;
+
+export function SkipDatabaseImport():Promise<void>;
 
 export function StartGoogleSheetsAuth(arg1:number):Promise<Record<string, any>>;
 

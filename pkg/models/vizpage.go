@@ -81,6 +81,21 @@ type VizPageAsset struct {
 	FetchedAt time.Time `json:"fetched_at"`
 }
 
+// VizPageUserAsset is an author-uploaded asset (HDVB §6.4) — an image, font,
+// GeoJSON, or any other file — stored per dashboard under assets/<Name> and
+// inlined into the assembled document. The bytes are never serialized to the
+// frontend; only this metadata is.
+type VizPageUserAsset struct {
+	ID        int64     `json:"id"`
+	VizPageID int64     `json:"viz_page_id"`
+	Name      string    `json:"name"`
+	MediaType string    `json:"media_type"`
+	SHA256    string    `json:"sha256"`
+	SizeBytes int       `json:"size_bytes"`
+	Content   []byte    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // VizPagePublication records a publish attempt to the YourQL online service.
 // Publishing is not implemented in this phase; the type exists so the schema
 // and future bindings are stable.

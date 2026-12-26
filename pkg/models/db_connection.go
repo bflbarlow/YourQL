@@ -18,6 +18,7 @@ type DataSource struct {
 	SSLMode    *string   `json:"ssl_mode,omitempty"`
 	IsDefault  bool      `json:"is_default"`
 	IsActive   bool      `json:"is_active"`
+	Archived   bool      `json:"archived"`
 	Config     *string   `json:"config,omitempty"`
 	Extra      *string   `json:"extra,omitempty"`
 	FilePath   *string   `json:"file_path,omitempty"`

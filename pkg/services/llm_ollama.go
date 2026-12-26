@@ -240,9 +240,14 @@ func (c *OllamaClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 	// Parse the assembled text with the fallback protocol parser.
 	msg := parseFallbackResponse(fullText.String())
 	msg.FinishReason = "stop"
-	// Fallback: surface raw output when the parser got nothing usable.
-	if msg.Content == "" && len(msg.ToolCalls) == 0 && fullText.Len() > 0 {
-		msg.Content = fmt.Sprintf("[%d chunks, %d bytes] %s", ollamaChunks, ollamaBytes, truncateString(fullText.String(), 2000))
+	// If the parser found no text and no tool call, Content stays empty on
+	// purpose: dumping the raw stream into Content would show unparsed
+	// tool-call JSON (or reasoning) as if it were the answer and would hide the
+	// empty round from the caller's incomplete-response handling. fullText is
+	// still returned below as the raw-output payload for tech details.
+	if msg.Content == "" && len(msg.ToolCalls) == 0 {
+		log.Printf("[Ollama] model=%s returned no content and no tool calls (%d chunks, %d bytes streamed)",
+			c.model, ollamaChunks, ollamaBytes)
 	}
 	if onEvent != nil {
 		onEvent(StreamEvent{Type: StreamDone})

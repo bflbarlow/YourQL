@@ -11,17 +11,17 @@ import (
 	"YourQL/pkg/vizpages"
 )
 
-// TestBuildVizPageBundleEmitsRBS verifies the exported zip is also a portable
-// RBS/1 bundle: a clean manifest.yaml, one file per query under queries/, and
+// TestBuildVizPageBundleEmitsHDVB verifies the exported zip is also a portable
+// HDVB/1 bundle: a clean manifest.yaml, one file per query under queries/, and
 // the entry document. The legacy vizpage.* / manifest.json members remain for
 // the Online snapshot contract.
-func TestBuildVizPageBundleEmitsRBS(t *testing.T) {
+func TestBuildVizPageBundleEmitsHDVB(t *testing.T) {
 	dsID := setupVizPageTestDB(t)
 	vp, err := CreateVizPage(VizPageInput{YAMLText: vizPageYAML(dsID), SQLText: vizPageSQL, HTMLText: vizPageHTML})
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := BuildVizPageBundle(vp.ID, false, false)
+	data, err := BuildVizPageBundle(vp.ID, false, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,21 +29,21 @@ func TestBuildVizPageBundleEmitsRBS(t *testing.T) {
 
 	man, ok := findMember(members, "/manifest.yaml")
 	if !ok {
-		t.Fatal("RBS bundle is missing manifest.yaml")
+		t.Fatal("HDVB bundle is missing manifest.yaml")
 	}
 	if _, ok := findMember(members, "/queries/revenue.sql"); !ok {
-		t.Fatal("RBS bundle is missing queries/revenue.sql")
+		t.Fatal("HDVB bundle is missing queries/revenue.sql")
 	}
 	if _, ok := findMember(members, "/index.html"); !ok {
-		t.Fatal("RBS bundle is missing index.html")
+		t.Fatal("HDVB bundle is missing index.html")
 	}
 
 	m, err := vizpages.ParseManifest(man)
 	if err != nil {
-		t.Fatalf("RBS manifest did not parse: %v", err)
+		t.Fatalf("HDVB manifest did not parse: %v", err)
 	}
-	if m.RBS != 1 {
-		t.Fatalf("rbs = %d, want 1", m.RBS)
+	if m.HDVB != 1 {
+		t.Fatalf("hdvb = %d, want 1", m.HDVB)
 	}
 	if m.Connection != "src" {
 		t.Fatalf("connection = %q, want src", m.Connection)
@@ -55,16 +55,16 @@ func TestBuildVizPageBundleEmitsRBS(t *testing.T) {
 		t.Fatalf("entry = %q, want index.html", m.Entry)
 	}
 	if _, ok := m.Extensions["x-yourql"]; !ok {
-		t.Fatal("RBS manifest is missing extensions.x-yourql")
+		t.Fatal("HDVB manifest is missing extensions.x-yourql")
 	}
-	// A strict RBS validator rejects unknown top-level keys, so the YourQL id
+	// A strict HDVB validator rejects unknown top-level keys, so the YourQL id
 	// must be nested (indented), never a top-level `data_source_id:`.
 	if strings.Contains(man, "\ndata_source_id:") {
-		t.Fatalf("data_source_id leaked to the RBS manifest top level:\n%s", man)
+		t.Fatalf("data_source_id leaked to the HDVB manifest top level:\n%s", man)
 	}
 
-	// Independently recompute the RBS/1 bundle hash (§3.5) from exactly the files
-	// the exporter wrote, and confirm it matches manifest.json.rbs_hash. This
+	// Independently recompute the HDVB/1 bundle hash (§3.5) from exactly the files
+	// the exporter wrote, and confirm it matches manifest.json.hdvb_hash. This
 	// locks in the run-time/export-time agreement and the §3.5 algorithm.
 	prefix := ""
 	for name := range members {
@@ -83,7 +83,7 @@ func TestBuildVizPageBundleEmitsRBS(t *testing.T) {
 		}
 		p := strings.TrimPrefix(name, prefix)
 		if p == "manifest.json" || p == "data.json" || p == "document.html" || strings.HasPrefix(p, "vizpage.") {
-			continue // host-written or legacy members are not RBS bundle content
+			continue // host-written or legacy members are not HDVB bundle content
 		}
 		rel[p] = []byte(content)
 	}
@@ -96,12 +96,12 @@ func TestBuildVizPageBundleEmitsRBS(t *testing.T) {
 	if err := json.Unmarshal([]byte(mj), &mf); err != nil {
 		t.Fatalf("manifest.json did not parse: %v", err)
 	}
-	gotHash, _ := mf["rbs_hash"].(string)
-	if !strings.HasPrefix(gotHash, "rbs1:") {
-		t.Fatalf("manifest.json.rbs_hash prefix: %q", gotHash)
+	gotHash, _ := mf["hdvb_hash"].(string)
+	if !strings.HasPrefix(gotHash, "hdvb1:") {
+		t.Fatalf("manifest.json.hdvb_hash prefix: %q", gotHash)
 	}
 	if gotHash != wantHash {
-		t.Fatalf("rbs_hash drift:\n recorded=%s\nrecomputed=%s\nfiles=%v", gotHash, wantHash, keysOf(rel))
+		t.Fatalf("hdvb_hash drift:\n recorded=%s\nrecomputed=%s\nfiles=%v", gotHash, wantHash, keysOf(rel))
 	}
 }
 
@@ -120,15 +120,15 @@ func TestBuildVizPageHostShellIsDataFreeAndStable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	withData, err := BuildVizPageBundle(vp.ID, true, true)
+	withData, err := BuildVizPageBundle(vp.ID, true, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	noData, err := BuildVizPageBundle(vp.ID, false, true)
+	noData, err := BuildVizPageBundle(vp.ID, false, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := BuildVizPageBundle(vp.ID, true, true)
+	again, err := BuildVizPageBundle(vp.ID, true, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,8 +144,8 @@ func TestBuildVizPageHostShellIsDataFreeAndStable(t *testing.T) {
 	if strings.Contains(doc, "__yourqlApply({") {
 		t.Fatal("host shell must be data-free (baked payload found)")
 	}
-	if !strings.Contains(doc, `getElementById("report-payload")`) {
-		t.Fatal("host shell must include the #report-payload read path")
+	if !strings.Contains(doc, `getElementById("hdvb-payload")`) {
+		t.Fatal("host shell must include the #hdvb-payload read path")
 	}
 	if !strings.Contains(doc, "data-yourql-bridge") {
 		t.Fatal("host shell must include the runtime bridge")
@@ -238,7 +238,7 @@ func TestConnectionCatalogForDisplayIsMinimalAndSorted(t *testing.T) {
 
 // TestRefreshVizPageRoutesQueriesToMultipleConnections proves a single page can
 // read from two databases: the default connection is the page's data source,
-// and a per-query `connection:` override resolves through the catalog (RBS
+// and a per-query `connection:` override resolves through the catalog (HDVB
 // §8.9).
 func TestRefreshVizPageRoutesQueriesToMultipleConnections(t *testing.T) {
 	dsID := setupVizPageTestDB(t) // "src" sqlite with an orders table (3 rows)
@@ -262,7 +262,7 @@ func TestRefreshVizPageRoutesQueriesToMultipleConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	yaml := "rbs: 1\nname: Multi\nconnection: src\ndialect: sqlite\ndata_source_id: " + itoa(dsID) + "\n" +
+	yaml := "hdvb: 1\nname: Multi\nconnection: src\ndialect: sqlite\ndata_source_id: " + itoa(dsID) + "\n" +
 		"queries:\n  - name: from_src\n  - name: from_second\n    connection: second\n    dialect: sqlite\n"
 	sqlText := "-- yourql:query from_src\nSELECT region FROM orders\n-- yourql:query from_second\nSELECT region FROM other\n"
 	vp, err := CreateVizPage(VizPageInput{YAMLText: yaml, SQLText: sqlText, HTMLText: vizPageHTML})
@@ -306,5 +306,46 @@ func TestListVizPageQueriesSplitsFiles(t *testing.T) {
 	}
 	if qs[0].SortOrder != 0 {
 		t.Fatalf("sort order = %d, want 0", qs[0].SortOrder)
+	}
+}
+
+// TestRunAndExportHDVBHashesAgree locks the §3.5 invariant that the HDVB/1
+// bundle hash carried in a run payload equals the one the exporter records —
+// now including the auto-emitted datasource descriptor (§4.7).
+func TestRunAndExportHDVBHashesAgree(t *testing.T) {
+	dsID := setupVizPageTestDB(t)
+	vp, err := CreateVizPage(VizPageInput{YAMLText: vizPageYAML(dsID), SQLText: vizPageSQL, HTMLText: vizPageHTML})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := RefreshVizPage(vp.ID, map[string]string{"start_month": "2025-01"}, "manual", "light")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Payload == nil || res.Payload.Hash == "" {
+		t.Fatal("run produced no payload hash")
+	}
+	data, err := BuildVizPageBundle(vp.ID, false, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := bundleMembers(t, data)
+	mj, ok := findMember(members, "/manifest.json")
+	if !ok {
+		t.Fatal("missing manifest.json")
+	}
+	var mf map[string]any
+	if err := json.Unmarshal([]byte(mj), &mf); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := mf["hdvb_hash"].(string); got != res.Payload.Hash {
+		t.Fatalf("run/export hdvb_hash drift:\n run=%s\n export=%s", res.Payload.Hash, got)
+	}
+	man, _ := findMember(members, "/manifest.yaml")
+	if !strings.Contains(man, "datasources:") {
+		t.Fatalf("export manifest is missing the auto-emitted datasource:\n%s", man)
+	}
+	if !strings.Contains(man, "driver: sqlite") {
+		t.Fatalf("datasource driver not emitted:\n%s", man)
 	}
 }

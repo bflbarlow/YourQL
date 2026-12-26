@@ -6,17 +6,18 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// RBSSpecGuide returns a compact, authoritative reference for the Report
-// Bundle Standard (RBS/1) — the exact details a model must produce when it
-// authors a Viz Page. It is injected into the builder system prompt so every
-// model builds bundles that conform to the standard and run on any RBS host.
+// HDVBSpecGuide returns a compact, authoritative reference for the Data
+// Visualization in HTML Bundle Spec (HDVB/1) — the exact details a model must
+// produce when it authors a Viz Page. It is injected into the builder system
+// prompt so every model builds bundles that conform to the standard and run on
+// any HDVB host.
 //
-// The full standard is documentation/REPORT_TECHNICAL_SPEC_STANDARD.md. This
+// The full standard is documentation/HDVB_TECHNICAL_SPEC_STANDARD.md. This
 // guide is the authoring subset; when the two disagree, the standard wins.
-func RBSSpecGuide() string {
+func HDVBSpecGuide() string {
 	var sb strings.Builder
-	sb.WriteString("REPORT BUNDLE STANDARD (RBS/1) — the standard your dashboard must conform to.\n")
-	sb.WriteString("A dashboard IS an RBS bundle. YourQL stores its three authored artifacts and exports them\n")
+	sb.WriteString("DATA VISUALIZATION IN HTML BUNDLE SPEC (HDVB/1) — the standard your dashboard must conform to.\n")
+	sb.WriteString("A dashboard IS an HDVB bundle. YourQL stores its three authored artifacts and exports them\n")
 	sb.WriteString("as a portable bundle (manifest + one file per query + entry document + libraries).\n\n")
 
 	sb.WriteString("The bundle is: a manifest, an entry document, and one query per file.\n")
@@ -24,10 +25,10 @@ func RBSSpecGuide() string {
 	sb.WriteString("  queries/<name>.sql   one read-only query per file; the file name IS the query name\n")
 	sb.WriteString("  index.html      the entry document (a complete, self-contained HTML+CSS+JS page)\n")
 	sb.WriteString("  lib/            resolved library assets (the host inlines them; never reference a URL)\n")
-	sb.WriteString("  assets/         optional extra assets declared in the manifest\n\n")
+	sb.WriteString("  assets/<name>   author-uploaded assets (images, fonts, GeoJSON, JSON, CSS) the host inlines\n\n")
 
-	sb.WriteString("MANIFEST FIELDS (YAML). Only rbs and name are required.\n")
-	sb.WriteString("  rbs: 1                     format version (RBS/1). `version: 1` is an accepted alias.\n")
+	sb.WriteString("MANIFEST FIELDS (YAML). Only hdvb and name are required.\n")
+	sb.WriteString("  hdvb: 1                     format version (HDVB/1). `version: 1` is an accepted alias.\n")
 	sb.WriteString("  name: <string>             required; the page name.\n")
 	sb.WriteString("  description: <string>      optional.\n")
 	sb.WriteString("  connection: main           the LOGICAL connection name; the host maps it to a real database.\n")
@@ -40,6 +41,8 @@ func RBSSpecGuide() string {
 	sb.WriteString("  parameters:                page-level parameters available to every query (see below).\n")
 	sb.WriteString("  libraries:                 every external library the page uses, by registry id + pinned version.\n")
 	sb.WriteString("  render: {height, theme, entry}   YourQL presentation hints (entry: chart|page).\n")
+	sb.WriteString("  datasources:               optional; the host auto-fills a sanitized connection descriptor.\n")
+	sb.WriteString("                             Omit it — do NOT author host names, credentials, or prompts.\n")
 	sb.WriteString("  meta, extensions:          optional; extension keys MUST start with `x-`.\n\n")
 
 	sb.WriteString("PARAMETERS & PLACEHOLDERS.\n")
@@ -67,29 +70,40 @@ func RBSSpecGuide() string {
 	sb.WriteString("  * The SQL runs READ-ONLY, in a read-only role/transaction. SELECT/WITH only.\n\n")
 
 	sb.WriteString("DATA CONTRACT (how the entry document reads its rows).\n")
-	sb.WriteString("  await window.ReportBundle.ready;                 // window.YourQLVizPage is the same object (alias)\n")
-	sb.WriteString("  const q = window.ReportBundle.queries[\"<name>\"]; // { columns, rows, index, row_count, truncated }\n")
+	sb.WriteString("  await window.DataVizBundle.ready;                 // window.YourQLVizPage is the same object (alias)\n")
+	sb.WriteString("  const q = window.DataVizBundle.queries[\"<name>\"]; // { columns, rows, index, row_count, truncated }\n")
 	sb.WriteString("  const i = q.index[\"<column>\"]; for (const row of q.rows) { const v = row[i]; }\n")
-	sb.WriteString("  window.ReportBundle.params   // { name: value } — the bound query parameters\n")
-	sb.WriteString("  Helpers: window.ReportBundle.rows(name) / .column(name, col).\n")
-	sb.WriteString("  HTML ESCAPING: use window.ReportBundle.escapeHtml(v) when you build HTML strings for\n")
+	sb.WriteString("  window.DataVizBundle.params   // { name: value } — the bound query parameters\n")
+	sb.WriteString("  Helpers: window.DataVizBundle.rows(name) / .column(name, col).\n")
+	sb.WriteString("  HTML ESCAPING: use window.DataVizBundle.escapeHtml(v) when you build HTML strings for\n")
 	sb.WriteString("  innerHTML. NEVER hand-write an esc()/entity map — it is a top cause of JS syntax errors.\n")
-	sb.WriteString("  The payload is schema `report-payload/1`. Numbers: integers beyond ±2^53 and all DECIMAL/\n")
+	sb.WriteString("  The payload is schema `hdvb-payload/1`. Numbers: integers beyond ±2^53 and all DECIMAL/\n")
 	sb.WriteString("  NUMERIC are delivered as STRINGS (do not trust them as Number without parsing). Timestamps are\n")
 	sb.WriteString("  UTC ISO-8601 with `Z`.\n\n")
 
+	sb.WriteString("ASSETS (author-uploaded files under assets/).\n")
+	sb.WriteString("  * Reference an asset by its relative path exactly as uploaded: <img src=\"assets/logo.svg\">,\n")
+	sb.WriteString("    <link rel=\"stylesheet\" href=\"assets/theme.css\">, url(assets/bg.png). The host inlines it.\n")
+	sb.WriteString("  * Read a data asset in JS (there is no network; never fetch()):\n")
+	sb.WriteString("      window.DataVizBundle.asset(\"world.geo.json\")   // parsed JSON (or undefined)\n")
+	sb.WriteString("      window.DataVizBundle.assetText(\"data.csv\")      // raw text\n")
+	sb.WriteString("      window.DataVizBundle.assetDataURL(\"logo.svg\")   // data: URL\n")
+	sb.WriteString("      window.DataVizBundle.assets()                     // [{name, media_type, size}]\n\n")
+
 	sb.WriteString("LIBRARIES & OFFLINE RENDERING.\n")
-	sb.WriteString("  * NEVER write <script src> or <link href> — there is no network in the frame.\n")
+	sb.WriteString("  * NEVER write a CDN <script src> or <link href> (http(s)://… or a file path) — there is no\n")
+	sb.WriteString("    network in the frame. (A relative <link href=\"assets/<name>\"> for an uploaded asset is\n")
+	sb.WriteString("    allowed; see ASSETS.)\n")
 	sb.WriteString("  * Declare every library in `libraries:` by its exact registry id and pinned version; the host\n")
 	sb.WriteString("    inlines it and its browser global becomes available (Chart, d3, echarts, Plotly, …).\n\n")
 
-	sb.WriteString("INTEGRITY. Every authored file is covered by the bundle hash (rbs1:<sha256>); editable text is\n")
+	sb.WriteString("INTEGRITY. Every authored file is covered by the bundle hash (hdvb1:<sha256>); editable text is\n")
 	sb.WriteString("CRLF-normalized before hashing. A query is never omitted on error: a failing query keeps its\n")
 	sb.WriteString("entry with an `error` string and empty rows, so the page can show what went wrong.\n")
 	return sb.String()
 }
 
-// DialectForDataSource maps a YourQL data-source type to an RBS dialect token.
+// DialectForDataSource maps a YourQL data-source type to an HDVB dialect token.
 func DialectForDataSource(sourceType string) string {
 	switch strings.ToLower(strings.TrimSpace(sourceType)) {
 	case "postgres", "postgresql", "redshift":
@@ -108,6 +122,10 @@ func DialectForDataSource(sourceType string) string {
 		return "duckdb"
 	case "csv", "xlsx":
 		return "ansi"
+	case "databricks":
+		// Databricks SQL (Spark SQL) is largely ANSI; the spec has no
+		// dedicated dialect token, so query authors use ansi.
+		return "ansi"
 	default:
 		return DefaultDialect
 	}
@@ -115,7 +133,7 @@ func DialectForDataSource(sourceType string) string {
 
 // ImmutableParamNames returns the names of page-level parameters declared
 // immutable, in declaration order. A host signs exactly these when it mints a
-// shared link (RBS §10.1).
+// shared link (HDVB §10.1).
 func ImmutableParamNames(m *Manifest) []string {
 	if m == nil {
 		return nil
@@ -129,25 +147,26 @@ func ImmutableParamNames(m *Manifest) []string {
 	return out
 }
 
-// RBSManifest is the clean, portable manifest an RBS host consumes. It contains
+// HDVBManifest is the clean, portable manifest an HDVB host consumes. It contains
 // only standard fields — never a host id, credential, render hint, or filter
 // block. Host-specific facts travel under `extensions`.
-type RBSManifest struct {
-	RBS         int             `yaml:"rbs"`
-	Name        string          `yaml:"name"`
-	Description string          `yaml:"description,omitempty"`
-	Connection  string          `yaml:"connection,omitempty"`
-	Dialect     string          `yaml:"dialect,omitempty"`
-	Entry       string          `yaml:"entry,omitempty"`
-	Queries     []RBSQuery      `yaml:"queries,omitempty"`
-	Parameters  []ParameterSpec `yaml:"parameters,omitempty"`
-	Libraries   []LibraryRef    `yaml:"libraries,omitempty"`
-	Meta        map[string]any  `yaml:"meta,omitempty"`
-	Extensions  map[string]any  `yaml:"extensions,omitempty"`
+type HDVBManifest struct {
+	HDVB        int              `yaml:"hdvb"`
+	Name        string           `yaml:"name"`
+	Description string           `yaml:"description,omitempty"`
+	Connection  string           `yaml:"connection,omitempty"`
+	Dialect     string           `yaml:"dialect,omitempty"`
+	Entry       string           `yaml:"entry,omitempty"`
+	Queries     []HDVBQuery      `yaml:"queries,omitempty"`
+	Parameters  []ParameterSpec  `yaml:"parameters,omitempty"`
+	Libraries   []LibraryRef     `yaml:"libraries,omitempty"`
+	Datasources []DataSourceSpec `yaml:"datasources,omitempty"`
+	Meta        map[string]any   `yaml:"meta,omitempty"`
+	Extensions  map[string]any   `yaml:"extensions,omitempty"`
 }
 
-// RBSQuery is the RBS form of one query declaration.
-type RBSQuery struct {
+// HDVBQuery is the HDVB form of one query declaration.
+type HDVBQuery struct {
 	Name           string            `yaml:"name"`
 	Description    string            `yaml:"description,omitempty"`
 	Connection     string            `yaml:"connection,omitempty"`
@@ -158,12 +177,12 @@ type RBSQuery struct {
 	TimeoutSeconds int               `yaml:"timeout_seconds,omitempty"`
 }
 
-// BuildRBSManifestYAML renders a clean RBS/1 manifest for export. connection
+// BuildHDVBManifestYAML renders a clean HDVB/1 manifest for export. connection
 // and dialect are the host-resolved values (a data-source name and its
 // dialect). When the source manifest carries a YourQL data_source_id it is
 // preserved under extensions.x-yourql, never as a top-level key, so a strict
-// RBS validator never rejects it.
-func BuildRBSManifestYAML(m *Manifest, connection, dialect string) (string, error) {
+// HDVB validator never rejects it.
+func BuildHDVBManifestYAML(m *Manifest, connection, dialect string) (string, error) {
 	if m == nil {
 		return "", nil
 	}
@@ -173,8 +192,8 @@ func BuildRBSManifestYAML(m *Manifest, connection, dialect string) (string, erro
 	if dialect == "" {
 		dialect = m.EffectiveDialect()
 	}
-	out := &RBSManifest{
-		RBS:         RBSVersion,
+	out := &HDVBManifest{
+		HDVB:        HDVBVersion,
 		Name:        m.Name,
 		Description: m.Description,
 		Connection:  connection,
@@ -182,10 +201,11 @@ func BuildRBSManifestYAML(m *Manifest, connection, dialect string) (string, erro
 		Entry:       m.EffectiveEntry(),
 		Parameters:  m.Parameters,
 		Libraries:   m.Libraries,
+		Datasources: m.Datasources,
 		Meta:        m.Meta,
 	}
 	for _, q := range m.Queries {
-		out.Queries = append(out.Queries, RBSQuery{
+		out.Queries = append(out.Queries, HDVBQuery{
 			Name:           q.Name,
 			Description:    q.Description,
 			Connection:     q.Connection,

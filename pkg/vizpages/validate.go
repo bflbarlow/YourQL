@@ -66,6 +66,9 @@ var paramTypes = map[string]bool{
 // dialectRe matches a plausible dialect token (ansi, postgres, mysql, …).
 var dialectRe = regexp.MustCompile(`^[a-z0-9_]+$`)
 
+// driverRe matches a lower-case engine token (postgres, mysql, sqlite, …).
+var driverRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
 // paramControls are the UI widgets a parameter or filter may request. When
 // empty the control is inferred from the value type.
 var paramControls = map[string]bool{
@@ -107,7 +110,7 @@ func Validate(b *Bundle, opts ValidateOptions) ValidationErrors {
 	if len(m.Description) > MaxDescriptionLength {
 		add("yaml", "description", fmt.Sprintf("must be at most %d characters", MaxDescriptionLength))
 	}
-	// RBS fields: connection, dialect, entry, extensions.
+	// HDVB fields: connection, dialect, entry, extensions.
 	if m.Connection != "" && !IsValidQueryName(m.Connection) {
 		add("yaml", "connection", "must be a valid logical connection name (letters, digits, underscore; not starting with a digit)")
 	}
@@ -200,6 +203,61 @@ func Validate(b *Bundle, opts ValidateOptions) ValidationErrors {
 		libSeen[lib.ID] = true
 		if opts.AllowedLibraries != nil && !opts.AllowedLibraries[lib.ID] {
 			add("yaml", fmt.Sprintf("libraries[%d].id", i), fmt.Sprintf("unknown library id %q", lib.ID))
+		}
+	}
+
+	// Sanitized datasource descriptors (§4.7). They must never carry a secret
+	// value, and each declared name must be referenced by a connection.
+	referencedConns := map[string]bool{}
+	for _, n := range ReferencedConnectionNames(m) {
+		referencedConns[n] = true
+	}
+	dsSeen := map[string]bool{}
+	for i, d := range m.Datasources {
+		field := fmt.Sprintf("datasources[%d]", i)
+		if !IsValidQueryName(d.Name) {
+			add("yaml", field+".name", "must be a valid logical connection name")
+		} else {
+			if dsSeen[d.Name] {
+				add("yaml", field+".name", fmt.Sprintf("duplicate datasource %q", d.Name))
+			}
+			if !referencedConns[d.Name] {
+				add("yaml", field+".name", fmt.Sprintf("datasource %q is not referenced by any connection", d.Name))
+			}
+		}
+		dsSeen[d.Name] = true
+		if strings.TrimSpace(d.Driver) == "" {
+			add("yaml", field+".driver", "is required")
+		} else if !driverRe.MatchString(d.Driver) {
+			add("yaml", field+".driver", "must be a lower-case engine token such as postgres or mysql")
+		}
+		if d.Dialect != "" && !dialectRe.MatchString(d.Dialect) {
+			add("yaml", field+".dialect", "must be a dialect token")
+		}
+		if d.Port < 0 || d.Port > 65535 {
+			add("yaml", field+".port", "must be between 0 and 65535")
+		}
+		for k := range d.Options {
+			if IsSecretOptionKey(k) {
+				add("yaml", field+".options."+k, "must not name a secret; secrets are collected via prompts and never stored")
+			}
+		}
+		promptSeen := map[string]bool{}
+		for j, p := range d.Prompts {
+			pf := fmt.Sprintf("%s.prompts[%d]", field, j)
+			if !IsValidQueryName(p.Name) {
+				add("yaml", pf+".name", "must be a valid field name")
+			}
+			if promptSeen[p.Name] {
+				add("yaml", pf+".name", fmt.Sprintf("duplicate prompt %q", p.Name))
+			}
+			promptSeen[p.Name] = true
+			if p.Type != "string" && p.Type != "secret" {
+				add("yaml", pf+".type", "must be string or secret")
+			}
+			if p.Type == "secret" && p.Default != "" {
+				add("yaml", pf+".default", "a secret prompt must not carry a default value")
+			}
 		}
 	}
 

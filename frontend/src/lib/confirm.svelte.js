@@ -10,10 +10,11 @@ export function confirm({
   title = "Are you sure?",
   body = "",
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   danger = false,
 } = {}) {
   return new Promise((resolve) => {
-    state.req = { title, body, confirmLabel, danger, resolve };
+    state.req = { title, body, confirmLabel, cancelLabel, danger, resolve };
   });
 }
 

@@ -95,6 +95,14 @@ func ResetToDefaultDatabase() error {
 	return restartApp()
 }
 
+// RestartApp relaunches the app, exiting the current process. Used after a
+// sandboxed (Mac App Store) database import has replaced the file the running
+// process still holds open. In wails dev it returns an error asking the user to
+// restart manually (see restartApp).
+func RestartApp() error {
+	return restartApp()
+}
+
 // restartApp launches a fresh copy of the current executable and exits this
 // process. Unlike the updater's detached-script pattern, no binary
 // replacement is happening here — the database file is not the executable,

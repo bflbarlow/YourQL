@@ -30,7 +30,7 @@ The nav item and list heading are **plural** (**“Dashboards”**), mirroring t
 “New Dashboard”, dialogs “Delete Dashboard”. Record any change to this decision
 here before Layer C.
 
-**Concept caveat.** A Viz Page is exactly **one saved RBS bundle** (one
+**Concept caveat.** A Viz Page is exactly **one saved HDVB bundle** (one
 SQL/HTML/YAML artifact set → one page). “Dashboard” in most tools implies *a grid
 of several widgets*. If the intent is a multi-widget surface, this is a
 **re-scope**, not a rename; confirm the meaning before starting Layer C.
@@ -154,7 +154,7 @@ Do these in order; each phase ends green (`go build`, `go vet`, `go test ./...`,
 
 ### Phase 6 — Docs
 - Update `documentation/**` (10 files). **Do not rename the frozen wire
-  identifiers or the standard’s vocabulary** — RBS talks about *bundles/pages*,
+  identifiers or the standard’s vocabulary** — HDVB talks about *bundles/pages*,
   not “Viz Page”, and must stay stable.
 
 ### Phase 7 — Cleanup
@@ -207,7 +207,7 @@ re-pin the hash test vector in the same change.
 `VizPageChart.svelte`, `VizPageSandbox.svelte`, `VizPageSettingsDialog.svelte`,
 `GeneralTab.svelte`.
 
-**Layer B (Go prose + native dialogs):** `pkg/vizpages/rbs.go` (system-prompt
+**Layer B (Go prose + native dialogs):** `pkg/vizpages/hdvb.go` (system-prompt
 guide), `pkg/vizpages/builder.go` (tool descriptions + system/user prompts),
 `pkg/services/vizpage_builder.go` (`saved: … id` progress string),
 `app_vizpages.go` (six export dialog titles).

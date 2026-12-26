@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"YourQL/pkg/engine"
 	"YourQL/pkg/models"
 )
 
@@ -167,14 +168,21 @@ func (c *OpenAIClient) ChatCompletion(ctx context.Context, messages []ChatMessag
 	return content, err
 }
 
-func (c *OpenAIClient) ChatCompletionWithPayload(ctx context.Context, messages []ChatMessage) (content, requestJSON, responseJSON string, err error) {
-	openAIMessages := make([]openAIChatMessage, len(messages))
+// toOpenAIWireMessages converts ChatMessages into the OpenAI wire format. A
+// tool-role message always carries a non-empty string "content": some
+// OpenAI-compatible providers reject a missing one with
+// `text content parts must carry a string "text"` (see engine.ToolResultText).
+func toOpenAIWireMessages(messages []ChatMessage) []openAIChatMessage {
+	out := make([]openAIChatMessage, len(messages))
 	for i, msg := range messages {
 		oaiMsg := openAIChatMessage{
 			Role:       msg.Role,
 			Content:    msg.Content,
 			Name:       msg.Name,
 			ToolCallID: msg.ToolCallID,
+		}
+		if oaiMsg.Role == "tool" {
+			oaiMsg.Content = engine.ToolResultText(oaiMsg.Content)
 		}
 		if len(msg.ToolCalls) > 0 {
 			oaiMsg.ToolCalls = make([]openAIToolCall, len(msg.ToolCalls))
@@ -189,8 +197,13 @@ func (c *OpenAIClient) ChatCompletionWithPayload(ctx context.Context, messages [
 				}
 			}
 		}
-		openAIMessages[i] = oaiMsg
+		out[i] = oaiMsg
 	}
+	return out
+}
+
+func (c *OpenAIClient) ChatCompletionWithPayload(ctx context.Context, messages []ChatMessage) (content, requestJSON, responseJSON string, err error) {
+	openAIMessages := toOpenAIWireMessages(messages)
 
 	reqBody := openAIChatRequest{
 		Model:       c.model,
@@ -261,29 +274,7 @@ func (c *OpenAIClient) ChatCompletionWithPayload(ctx context.Context, messages [
 }
 
 func (c *OpenAIClient) ChatCompletionWithTools(ctx context.Context, messages []ChatMessage, tools []Tool) (*ChatMessage, string, string, error) {
-	openAIMessages := make([]openAIChatMessage, len(messages))
-	for i, msg := range messages {
-		oaiMsg := openAIChatMessage{
-			Role:       msg.Role,
-			Content:    msg.Content,
-			Name:       msg.Name,
-			ToolCallID: msg.ToolCallID,
-		}
-		if len(msg.ToolCalls) > 0 {
-			oaiMsg.ToolCalls = make([]openAIToolCall, len(msg.ToolCalls))
-			for j, tc := range msg.ToolCalls {
-				oaiMsg.ToolCalls[j] = openAIToolCall{
-					ID:   tc.ID,
-					Type: "function",
-					Function: openAIToolCallFunction{
-						Name:      tc.Function.Name,
-						Arguments: tc.Function.Arguments,
-					},
-				}
-			}
-		}
-		openAIMessages[i] = oaiMsg
-	}
+	openAIMessages := toOpenAIWireMessages(messages)
 
 	reqBody := openAIChatRequest{
 		Model:       c.model,
@@ -379,29 +370,7 @@ func (c *OpenAIClient) ChatCompletionWithTools(ctx context.Context, messages []C
 // the SSE response incrementally. Each chunk is delivered via onEvent.
 // The assembled *ChatMessage is returned when the stream completes.
 func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, messages []ChatMessage, tools []Tool, onEvent func(StreamEvent)) (*ChatMessage, string, string, error) {
-	openAIMessages := make([]openAIChatMessage, len(messages))
-	for i, msg := range messages {
-		oaiMsg := openAIChatMessage{
-			Role:       msg.Role,
-			Content:    msg.Content,
-			Name:       msg.Name,
-			ToolCallID: msg.ToolCallID,
-		}
-		if len(msg.ToolCalls) > 0 {
-			oaiMsg.ToolCalls = make([]openAIToolCall, len(msg.ToolCalls))
-			for j, tc := range msg.ToolCalls {
-				oaiMsg.ToolCalls[j] = openAIToolCall{
-					ID:   tc.ID,
-					Type: "function",
-					Function: openAIToolCallFunction{
-						Name:      tc.Function.Name,
-						Arguments: tc.Function.Arguments,
-					},
-				}
-			}
-		}
-		openAIMessages[i] = oaiMsg
-	}
+	openAIMessages := toOpenAIWireMessages(messages)
 
 	reqBody := openAIChatRequest{
 		Model:         c.model,
@@ -616,11 +585,17 @@ func (c *OpenAIClient) ChatCompletionWithToolsStreaming(ctx context.Context, mes
 		PromptTokens:     streamPromptTokens,
 		CompletionTokens: streamCompletionTokens,
 	}
-	// Fallback: if the parser produced nothing usable but the model did
-	// emit text (common with partial/broken tool-call JSON), surface the
-	// raw output so the tech-details toggle has something to show.
-	if msg.Content == "" && len(toolCallIDs) == 0 && rawText.Len() > 0 {
-		msg.Content = fmt.Sprintf("[%d chunks, %d bytes] %s", streamChunks, streamBytes, truncateString(rawText.String(), 2000))
+	// If the model produced neither content nor tool calls, Content stays
+	// empty on purpose. rawText also accumulates hidden reasoning deltas, and a
+	// reasoning model can spend its entire output budget on thinking
+	// (finish_reason=length). Writing rawText into Content would surface that
+	// internal reasoning to the user as if it were the answer — and would hide
+	// the empty round from the caller's reasoning-starvation and
+	// incomplete-response handling. rawText is still returned below as the
+	// raw-output payload for the tech-details view.
+	if msg.Content == "" && len(toolCallIDs) == 0 {
+		log.Printf("[OpenAI] model=%s returned no content and no tool calls (finish_reason=%q, %d chunks, %d bytes streamed)",
+			c.model, finishReason, streamChunks, streamBytes)
 	}
 	for i := range toolCallIDs {
 		if toolCallIDs[i] == "" {

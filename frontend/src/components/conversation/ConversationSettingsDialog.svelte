@@ -228,7 +228,7 @@
         <select id="cs-provider" value={conversation.llm_provider_id || ''} onchange={handleProviderChange}>
           <option value="">(none)</option>
           {#each llmProviders as provider}
-            <option value={provider.id}>{provider.name}</option>
+            <option value={provider.id}>{provider.name}{provider.archived ? ' (archived)' : ''}</option>
           {/each}
         </select>
       </section>
@@ -239,7 +239,7 @@
         <select id="cs-source" value={conversation.data_source_id || ''} onchange={handleSourceChange}>
           <option value="">(none)</option>
           {#each dataSources as conn}
-            <option value={conn.id}>{conn.name}</option>
+            <option value={conn.id}>{conn.name}{conn.archived ? ' (archived)' : ''}</option>
           {/each}
         </select>
       </section>

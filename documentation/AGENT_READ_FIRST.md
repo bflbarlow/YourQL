@@ -32,8 +32,9 @@ from their data, faster and more reliably?*
 
 **YourQL must never modify the user's data source.** Every connection
 configured under Settings → Data Sources — MySQL, PostgreSQL, SQLite, SQL
-Server, Snowflake, BigQuery, Redshift, MariaDB, CSV, Excel, or Google
-Sheets — represents the user's own business or production data. YourQL's
+Server, Snowflake, BigQuery, Redshift, Databricks SQL Warehouse, MariaDB,
+CSV, Excel, or Google Sheets — represents the user's own business or
+production data. YourQL's
 entire value proposition is *answering questions about* that data, never
 *changing* it. Treat every configured data source as strictly, permanently
 read-only, with no exceptions.
@@ -184,8 +185,8 @@ User Question → Discussion Engine → LLM Prompt → LLM API → LLM Response
 | **LLM Providers** | `llm_openai.go`, `llm_anthropic.go`, `llm_ollama.go`, `llm_local.go` | Provider-specific implementations. |
 | **Models** | `pkg/models/*.go` | Data structures, DB schema, migrations. |
 | **Frontend** | `frontend/src/` | Svelte 5 components. |
-| **Viz Pages (pure pkg)** | `pkg/vizpages/*.go` | Manifest parse/validate, `{{name}}` placeholder extraction + binding, RBS/1 (`rbs.go`: manifest/connections/`rbs1:` hash), HTML assembly + JS syntax check, deterministic bundle + `bundle_hash`, builder prompt/tools. Pure — no `models`/Wails imports (see §1.7). |
-| **Viz Page services** | `pkg/services/vizpage_*.go`, `pkg/services/vizpages.go` | LLM-driven builder loop (`write_query` = one file per query), query runner, multi-connection catalog/routing, export (single-file HTML / bundle / Markdown / CSV / PNG), tags, inline chat, asset registry, publish client. |
+| **Viz Pages (pure pkg)** | `pkg/vizpages/*.go` | Manifest parse/validate, `{{name}}` placeholder extraction + binding, HDVB/1 (`hdvb.go`: manifest/connections/`hdvb1:` hash), HTML assembly + JS syntax check, deterministic bundle + `bundle_hash`, builder prompt/tools. Pure — no `models`/Wails imports (see §1.7). |
+| **Viz Page services** | `pkg/services/vizpage_*.go`, `pkg/services/vizpages.go` | LLM-driven builder loop (`write_query` = one file per query), query runner, multi-connection catalog/routing, export (single-file HTML / bundle / Markdown / CSV / PNG), tags, duplicate (`DuplicateVizPage`), inline chat, asset registry, publish client. |
 | **Online integration** | `pkg/services/online_*.go`, `app_online.go` | Token store (OS keychain, opt-out), YourQL Online API client, account state, Viz Page publishing. |
 
 ### 1.3 The Agentic Tool-Calling Loop
@@ -360,8 +361,8 @@ pipeline:
 - **`pkg/vizpages/` is a pure package** (like `pkg/engine/`): it parses and
   validates the YAML manifest, extracts `{{name}}` placeholders (`:name` is
   accepted as an alias), binds parameters, assembles the served HTML, checks
-  JavaScript syntax, implements the RBS/1 report-bundle standard
-  (`rbs.go` — manifest rendering, connections, the `rbs1:` bundle hash), and
+  JavaScript syntax, implements the HDVB/1 data visualization bundle spec
+  (`hdvb.go` — manifest rendering, connections, the `hdvb1:` bundle hash), and
   computes the deterministic `bundle_hash`. It does **not** import
   `pkg/models`, Wails, or `database/sql`.
 - **`pkg/services/vizpage_*.go`** owns the impure half: the LLM-driven builder
@@ -373,7 +374,7 @@ pipeline:
   tool upserts a single `queries/<name>.sql` unit per call instead of pasting
   SQL into one blob; `sql_text` remains the canonical store and the per-query
   files are materialised on demand (`ListVizPageQueries`). A bundle may route
-  different queries to different connections (`queries[].connection`, RBS §8.9);
+  different queries to different connections (`queries[].connection`, HDVB §8.9);
   `Runner.Connections` resolves each name to an executor. One bundle never joins
   across connections — combine result sets in JavaScript.
 - **The frontend** lives in `frontend/src/VizPageTab.svelte`,
@@ -400,15 +401,15 @@ In the publish path (`BuildVizPageBundle(id, includeData, hostShell=true)`) the
 `document.html` member is a **data-free shell** (template + inlined libraries +
 runtime bridge, no run data): a pure function of the bundle, so a refresh
 rewrites `data.json` only and the host injects the payload at serve time as
-`<script type="application/json" id="report-payload">…</script>` (RBS §6.2
+`<script type="application/json" id="hdvb-payload">…</script>` (HDVB §6.2
 fallback), which the bridge reads on load. The local **Bundle** export,
 base64 export, and headless `GET /bundle` pass `hostShell=false` and keep the
 baked, directly-runnable `document.html`; `ExportVizPageHTML` is unchanged. `bundle_hash` (over `yaml`+`sql`+`html`
 only, prefix `sha256:`) is the idempotency key. Separately, the payload now
-carries the **RBS/1** bundle hash as `hash` (prefix `rbs1:`, over
-`manifest.yaml` + entry + `queries/*.sql` + resolved assets per RBS §3.5,
-`BundleHashFiles`); the runtime exposes it as `window.ReportBundle.hash`
-alongside `name`/`bundle`, and the export records it as `manifest.json.rbs_hash`.
+carries the **HDVB/1** bundle hash as `hash` (prefix `hdvb1:`, over
+`manifest.yaml` + entry + `queries/*.sql` + resolved assets per HDVB §3.5,
+`BundleHashFiles`); the runtime exposes it as `window.DataVizBundle.hash`
+alongside `name`/`bundle`, and the export records it as `manifest.json.hdvb_hash`.
 The wire contract is `YOURQL_ONLINE_LOCAL_AGREEMENT.md`.
 
 ---
@@ -508,12 +509,12 @@ Unregistered drivers will not appear in the connection type selector and will
 fail silently.
 
 **Always verify the count after registration.** As of this writing there are
-**11** registered drivers (MySQL, PostgreSQL, SQLite, SQL Server, MariaDB,
-Snowflake, BigQuery, Redshift, Google Sheets, plus CSV/Excel handled via the
-file-based data source path). Re-count `len(driverRegistry)` (or run
-`grep -rn "RegisterDriver(" pkg/services/db_*.go`) rather than trusting this
-number — it will drift as drivers are added and this document will not always
-be updated in the same commit.
+**12** registered drivers (MySQL, PostgreSQL, SQLite, SQL Server, MariaDB,
+Snowflake, BigQuery, Redshift, Databricks, Google Sheets, plus CSV/Excel
+handled via the file-based data source path). Re-count `len(driverRegistry)`
+(or run `grep -rn "RegisterDriver(" pkg/services/db_*.go`) rather than trusting
+this number — it will drift as drivers are added and this document will not
+always be updated in the same commit.
 
 ### 3.4 Data Storage
 
@@ -845,7 +846,7 @@ When changing database-related code, test with:
 | Chat view | `frontend/src/ConversationView.svelte` |
 | Settings view | `frontend/src/SettingsView.svelte` |
 | Charts | `frontend/src/VizChart.svelte` |
-| Viz Pages (pure package) | `pkg/vizpages/` (`bundle.go` `BundleHash`/`BundleHashFiles`, `rbs.go`, `validate.go`, `assemble.go`, `builder.go`, `runner.go`) |
+| Viz Pages (pure package) | `pkg/vizpages/` (`bundle.go` `BundleHash`/`BundleHashFiles`, `hdvb.go`, `validate.go`, `assemble.go`, `builder.go`, `runner.go`) |
 | Viz Page services | `pkg/services/vizpage_builder.go`, `vizpage_export.go`, `vizpage_connections.go`, `vizpage_queries.go`, `vizpages.go` |
 | Online API client / account | `pkg/services/online_client.go`, `online_account.go`, `online_tokenstore*.go` |
 | Viz Page UI | `frontend/src/VizPageTab.svelte`, `VizPagesView.svelte`, `components/vizpages/` |

@@ -13,11 +13,11 @@ import (
 type Payload struct {
 	Schema  string `json:"schema"`
 	Version int    `json:"version"`
-	// Bundle and Name are the RBS/1 fields (§7): the bundle id and its display
+	// Bundle and Name are the HDVB/1 fields (§7): the bundle id and its display
 	// name. For YourQL both are the viz page name.
 	Bundle string `json:"bundle"`
 	Name   string `json:"name"`
-	// Hash is the RBS/1 bundle hash (§3.5) the data was produced from.
+	// Hash is the HDVB/1 bundle hash (§3.5) the data was produced from.
 	Hash       string                     `json:"hash"`
 	Page       PageInfo                   `json:"page"`
 	BundleHash string                     `json:"bundle_hash"`
@@ -50,7 +50,7 @@ type QueryResultData struct {
 	Index     map[string]int `json:"index"`
 	RowCount  int            `json:"row_count"`
 	Truncated bool           `json:"truncated"`
-	// Error is the per-query error (RBS §7, Appendix B: `error` is a string or
+	// Error is the per-query error (HDVB §7, Appendix B: `error` is a string or
 	// null). A failed query still appears in `queries`, with an empty result
 	// set and this set, so a partial run is representable and a page can render
 	// the queries that did succeed. Omitted when empty.
@@ -62,8 +62,8 @@ type QueryResultData struct {
 // filter values delivered to the HTML for client-side filtering. results maps
 // query name → QueryResult; truncated marks queries that hit the row cap;
 // errors maps query name → error message for queries that failed (these get a
-// payload entry with an empty result set and `error` set, RBS §7).
-func BuildPayload(page PageInfo, bundleHash, rbsHash string, params, filters map[string]string, theme string, run RunInfo, results map[string]*engine.QueryResult, truncated map[string]bool, errors map[string]string) *Payload {
+// payload entry with an empty result set and `error` set, HDVB §7).
+func BuildPayload(page PageInfo, bundleHash, hdvbHash string, params, filters map[string]string, theme string, run RunInfo, results map[string]*engine.QueryResult, truncated map[string]bool, errors map[string]string) *Payload {
 	queries := make(map[string]QueryResultData, len(results)+len(errors))
 	total := 0
 	for name, r := range results {
@@ -110,11 +110,11 @@ func BuildPayload(page PageInfo, bundleHash, rbsHash string, params, filters map
 		filters = map[string]string{}
 	}
 	return &Payload{
-		Schema:     "report-payload/1",
+		Schema:     "hdvb-payload/1",
 		Version:    1,
 		Bundle:     page.Name,
 		Name:       page.Name,
-		Hash:       rbsHash,
+		Hash:       hdvbHash,
 		Page:       page,
 		BundleHash: bundleHash,
 		Params:     params,

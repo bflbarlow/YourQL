@@ -150,6 +150,7 @@ responses. These shape how the model recovers from mistakes.
 | respond_to_user parse error | `"Error parsing arguments: %v. Please retry with valid, complete JSON arguments."` | `agentic_loop.go:919` |
 | Loop exhausted (max rounds) | `"I wasn't able to complete this request due to repeated invalid responses. Could you try rephrasing your question?"` | `agentic_loop.go:940` |
 | Empty/truncated response | `"I received an incomplete response. Could you try rephrasing your question?"` | `agentic_loop.go:763` |
+| Reasoning starved | `"The model used up its entire output budget without producing an answer — it spent everything on hidden reasoning. Lower its Reasoning effort in Settings → Model Configurations, raise Max Tokens, or choose a different model, then try again."` | `loop.go` (Path B2) |
 
 ---
 

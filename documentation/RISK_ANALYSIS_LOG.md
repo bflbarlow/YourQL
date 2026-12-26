@@ -10,6 +10,251 @@ This log uses the template defined in `AGENT_READ_FIRST.md` §4.4.
 
 <!-- Add new entries above this line -->
 
+## 2026-12-24 — Databricks SQL Warehouse data source (new driver)
+
+- **Change:** Added a `databricks` data source type — `pkg/services/db_databricks.go`
+  (registered via `init()`), backed by the pure-Go `github.com/databricks/databricks-sql-go`
+  driver. Auth is a personal access token (PAT). `BuildDSN` composes
+  `https://token:<pat>@<host>:<port><http_path>?catalog=&schema=`; `GetSchema`
+  introspects with `SHOW TABLES` + `DESCRIBE TABLE` only. Also added the
+  frontend fields (Host/Port/Token/HTTP Path/Catalog/Schema), the HDVB
+  driver/dialect mappings (`driverForDataSource` → `databricks`,
+  `DialectForDataSource` → `ansi`), an agentic-loop dialect hint, and a
+  Databricks-specific datasource descriptor (single `secret` token prompt).
+- **Fundamental goal impact:** **Serves it.** Users on Databricks can now ask
+  questions of their warehouse from YourQL; previously the type was absent.
+- **Risk category(ies):** Data safety (credentials), answer accuracy
+  (introspection), regression (driver surface), UX.
+- **Failure mode(s):**
+  1. **Write reaches the warehouse.** Not possible — every query still flows
+     through the single choke point (`executeSQLWithMode` →
+     `engine.ValidateReadOnlySQL`); introspection issues only `SHOW`/`DESCRIBE`.
+     The driver adds no new execution path.
+  2. **Credential leak.** The PAT lives in the existing `Password` field
+     (`json:"-"`, never sent to the frontend); the DSN is built per call and not
+     logged (the log line names host/http_path/catalog/schema only). The
+     datasource descriptor emits a `secret` prompt with no default and never the
+     token value.
+  3. **Incorrect schema → wrong queries.** `GetSchema` falls back to
+     `current_catalog()`/`current_schema()` and uses only stable statements;
+     `DESCRIBE` failures skip the table rather than failing the connection.
+  4. **Build/cross-compile regression.** The kernel backend is gated behind
+     `cgo && databricks_kernel`; the default build uses the pure-Go stub, so the
+     desktop build stays cgo-free apart from existing drivers.
+- **Reward:** A new first-class warehouse connection, reusing the established
+  `DBDriver`/registry/`Extra`-JSON pattern (no schema migration).
+- **Mitigations / tests:** `pkg/services/db_databricks_test.go` (DSN composition,
+  HTTP-path normalization, validation errors, metadata, dialect/driver mapping,
+  token-only descriptor incl. redaction). Full `go build`/`go vet`/`go test`
+  green; frontend `svelte-check` 0 errors and `vite build` ok.
+- **Decision:** Proceed. Purely additive, read-only, isolated and testable; the
+  driver ships labelled "WIP" until validated against a live workspace.
+
+## 2026-12-17 — Dashboard duplication (preserve one, branch another)
+
+- **Change:** Added `DuplicateVizPage(id)` (`pkg/services/vizpages.go`), exposed
+  as the `DuplicateVizPage` binding and surfaced as a **Duplicate** action in the
+  dashboard **settings** dialog — the same placement as Duplicate for a
+  discussion (no list-row or toolbar button). The copy carries name
+  (`<name> (copy)`, de-duplicated), description, prompt, artifacts, data source,
+  model, refresh mode, tags, and rebuilt parameters. The most recent successful
+  run is cloned (payload included) so the copy renders immediately, but only when
+  its `bundle_hash` still matches the page. The copy is always active,
+  unpinned, version 1, and starts with a fresh chat thread. Duplicating from the
+  UI opens the copy.
+- **Fundamental goal impact:** **Serves it.** Dashboards are the artifact users
+  invest in; branching one to try a different angle previously meant rebuilding
+  it by hand, which is the opposite of "describe it and it appears".
+- **Risk category(ies):** Data integrity, storage growth, UX.
+- **Failure mode(s):**
+  1. **Copy drifts from the original unexpectedly.** It cannot — the copy is an
+     independent row; the source is never written to, and `version` resets to 1.
+  2. **Stale payload cloned.** Guarded twice: the clone requires
+     `status='success'`, `result_json IS NOT NULL`, and `bundle_hash` equal to
+     the page's; the document assembler independently refuses a
+     hash-mismatched payload. With no matching run, the copy simply starts
+     unrun.
+  3. **Storage growth** — the run payload is copied rather than referenced. A
+     deliberate trade for an instant-render copy; a duplicate can be deleted, and
+     dashboards are not duplicated in bulk.
+  4. **Name collisions.** `uniqueCopyName` strips a prior ` (copy N)` suffix and
+     probes for a free name, so a copy of a copy is named after the root and
+     never `X (copy) (copy)`.
+  5. **Chat thread ambiguity.** The authoring conversation is intentionally not
+     copied — it belongs to the original; the copy gets its own thread.
+- **Reward:** One click to protect a working dashboard and iterate on a variant.
+- **Mitigations:** `TestVizPageDuplicatePreservesAndSeparates` (artifacts, tags,
+  parameters, prompt, version/pinned/status, cloned run renders, source
+  untouched) and `TestVizPageDuplicateNamesAreUnique`. `gofmt`/`go vet`/
+  `go build`/`go test ./...` and the frontend `vite build`, `svelte-check` (0
+  errors), `contrast`, `smoke` all pass.
+- **Decision:** Proceed.
+
+## 2026-12-17 — Tool messages always carry a string content (fix 400 on strict providers)
+
+- **Change:** A tool that returns no text (`render_chart` in particular) recorded
+  a transcript action with an empty `ResultPreview`. On replay, that produced a
+  `tool`-role message with no `content` (the field is `omitempty`), and some
+  OpenAI-compatible providers reject the whole request with
+  `text content parts must carry a string "text" (got undefined)`. Added
+  `engine.ToolResultText`, which substitutes `(no output)` for empty tool
+  results, and applied it at every tool-message construction site
+  (`engine.BuildToolMessages`, `services.buildToolMessages`,
+  `vizpage_builder`) plus a guard in the OpenAI wire encoders
+  (`toOpenAIWireMessages`, `toOpenAIMessages`).
+- **Fundamental goal impact:** **Serves it.** An opaque 400 from a downstream
+  provider with no actionable message is exactly the failure the user cannot
+  diagnose; the local-model path never saw it because it was lenient.
+- **Risk category(ies):** Correctness, compatibility, regression.
+- **Failure mode(s):**
+  1. **Placeholder leaks into the visible conversation.** It cannot — the
+     placeholder only exists in the *request* built for the model, never in a
+     stored message or the rendered answer.
+  2. **The model misreads `(no output)` as an error.** Mildly possible; it is
+     inert text in a tool result for a tool that genuinely produced none.
+  3. **Wire-encoder guard silently rewrites content.** Intentional, and limited
+     to `role == "tool"` with empty content — the only shape that 400s.
+- **Reward:** Continuations that included a chart render no longer abort with an
+  unexplained 400.
+- **Mitigations:** `TestToolResultTextFillsEmpty`,
+  `TestBuildToolMessagesNeverAllowsEmptyToolContent`,
+  `TestOpenAIWireToolMessageAlwaysHasContent`,
+  `TestToOpenAIMessagesToolContentNonEmpty`. Reproduced live: the exact
+  diagnostic payload replayed against OpenRouter returns 400 with the reported
+  message, and 200 once the tool content is present.
+- **Decision:** Proceed.
+
+## 2026-12-16 — Archive data sources and model configurations (declutter without deleting)
+
+- **Change:** Added an **Archive** action to Data Sources and Model
+  Configurations. A new additive column `archived INTEGER DEFAULT 0` on
+  `data_sources` and `llm_providers` (`ensureColumn`, plus the `CREATE TABLE`
+  bodies for fresh installs) backs `SetDataSourceArchived` /
+  `SetLLMProviderArchived`, exposed as the `ArchiveDataSource` /
+  `ArchiveLLMProvider` bindings and surfaced in the `DataSourceSetting` /
+  `LLMProviderSetting` DTOs. Each Settings tab gained a **Show archived** toggle
+  (mirroring the Dashboards and Discussions list headers); archived rows render
+  dimmed with an `Archived` badge and an **Unarchive** button. Archived entries
+  are hidden from the surfaces that *choose* one — the New Discussion modal and
+  the Settings → General defaults pickers — while the dialogs that edit an
+  existing discussion or dashboard keep showing the current selection with an
+  `(archived)` suffix so a `<select>` can never silently blank out. Archiving the
+  current default is refused, and an archived entry cannot be made the default
+  (both mirror the existing delete guards), so a default is never hidden.
+
+- **Fundamental goal impact:** **Serves it.** Data sources are about to multiply
+  (demo datasets), and a long list of never-used connections makes the real ones
+  hard to find. Archive keeps the list to what the user is actually working with
+  while preserving the things that reference the rest.
+
+- **Risk category(ies):** UX/Comfort, data integrity, regression.
+
+- **Failure mode(s):**
+  1. **"Where did my connection go?"** — the biggest risk of any hide feature.
+     Mitigated by the always-visible **Show archived** toggle (one click away in
+     the same header), the dimmed row with an `Archived` badge, and the fact
+     that nothing is destroyed.
+  2. **Archived still resolves** — a bundle/dashboard or old discussion can keep
+     using an archived connection. This is deliberate (archiving must never
+     break a published dashboard) and is why the RBS connection catalog, which
+     filters on `is_active`, was **left untouched**.
+  3. **Two similar booleans** now coexist (`is_active` and `archived`).
+     `is_active` is machine-facing (the RBS catalog reads it) and still always 1;
+     `archived` is purely UI-organizing. Documented at the `ensureColumn` site
+     and here so the two are not conflated later.
+  4. **Default-guard changes touch existing code paths.** `SetDefaultDataSource`
+     and `SetDefaultLLMProvider` previously used an `EXISTS` probe; they now
+     `SELECT archived` and refuse archived rows, so the "not found" branch moved
+     to an `sql.ErrNoRows` check. Covered by tests.
+  5. **Migration** is additive (`INTEGER DEFAULT 0`), so every existing row stays
+     visible and nothing is hidden by upgrade.
+
+- **Reward:** Users can keep dozens of demo connections and models configured
+  and still see a working list, with one click to reveal and restore any of them.
+
+- **Mitigations:** `TestArchiveDataSourceLifecycle` and
+  `TestArchiveLLMProviderLifecycle` (archive → still resolvable → still listed
+  with the flag → cannot be default → unarchive → default → cannot be archived).
+  `gofmt`/`go vet`/`go build`/`go test ./...` and the frontend `vite build`,
+  `svelte-check` (0 errors), `contrast` and `smoke` are all green.
+
+- **Decision:** Proceed. Additive schema, reversible user action, and no change
+  to how data sources resolve for running conversations or dashboards.
+
+## 2026-12-16 — Reasoning starvation: stop showing the model's thinking as the answer, and stop truncating the prompt's own instructions
+
+- **Change:** Three linked fixes for the "incomplete response" reports on the
+  `NFL Week 14` conversation (messages 588/591/594, which began
+  `[13044 chunks, 2540477 bytes] …`):
+  1. **No reasoning-as-answer.** The OpenAI/Anthropic/Ollama streaming clients
+     no longer copy `rawText` (which accumulates hidden *reasoning* deltas) into
+     `msg.Content` when the model produced no content and no tool call. The
+     fallback was added for "partial/broken tool-call JSON" but in practice it
+     rendered a reasoning model's private thinking as the reply, truncated to
+     2 000 chars behind a debug counter — and it filled `Content`, which hid the
+     round from the empty-response and starvation paths. `rawText` is still
+     returned as the raw-output payload for tech details.
+  2. **Starvation guard in the discussion loop.** `engine.IsReasoningStarved`
+     (finish_reason=`length`, no content, no tool calls) now drives a one-shot
+     retry through a new `LoopConfig.RetryWithoutReasoning` hook; the provider
+     is copied (never mutated) with reasoning disabled. A second consecutive
+     starved round — or no retry client — stops with the new
+     `response.reasoning_starved` message naming the fix (Reasoning effort /
+     Max Tokens / different model). The counter resets on any productive round.
+     The dashboard builder's own guard had been silently defeated by (1); it
+     now works again.
+  3. **Budget the schema, not the prompt tail.** `buildToolSystemPrompt` no
+     longer truncates the assembled prompt at 16 000 chars. The column-level
+     schema is the large, variable part, so when inlining it would overflow the
+     budget the prompt is rebuilt with the table list plus the
+     `list_tables`/`describe_table` tools (`schemaShouldUseTools` is the shared
+     decision, so prompt and tools never disagree). Only if the *prose* still
+     overflows is the prompt truncated, with an honest note. The old note
+     ("schema truncated due to context limits. The user's question follows
+     below.") was both wrong and actively harmful — the model reasoned about it
+     in message 591.
+
+- **Fundamental goal impact:** **Serves it.** Correct, complete answers on the
+  first try, and failures that explain themselves instead of showing garbage.
+
+- **Risk category(ies):** Correctness, UX/Comfort, regression.
+
+- **Failure mode(s):**
+  1. **Empty `Content` reaches other callers.** Only the discussion loop, the
+     dashboard builder and the summarizer consume these clients. The loop has
+     the empty-response paths; the builder's `isReasoningStarved` *requires*
+     empty content and had been broken by the old fallback; `summarize` now
+     returns `""` (no summary) instead of dumping thinking. All improve.
+  2. **`reasoning_effort: "none"` sample.** The retry sends
+     `reasoning:{enabled:false}` to OpenRouter and `reasoning_effort:"none"`
+     elsewhere — the same shape the builder has used in production since
+     0.4.8.
+  3. **A truncating (non-reasoning) model** also matches the signature; the
+     message therefore names Max Tokens as well as Reasoning effort.
+  4. **Schema tools need rounds.** On a size-triggered fallback the model must
+     call `list_tables`/`describe_table`; those are not charged to the
+     exploration budget (only `query_database` is) but they do consume rounds.
+  5. **Old conversations keep their junk messages** (markup is baked at
+     creation time) — accepted; only new answers change.
+
+- **Reward:** The `NFL Week 14` prompt (21 893 chars inlined, schema cut
+  mid-table with 5 of 7 sheets missing) becomes a 4 287-char prompt that keeps
+  the instructions, safety rules and chart guidance and hands the model
+  `list_tables`/`describe_table` for the parts it needs.
+
+- **Mitigations:** `engine.IsReasoningStarved` + three new loop tests
+  (retry-then-recover, fail-after-two, fail-fast with no retry client);
+  `pkg/services/prompt_budget_test.go` (large schema → tools, small schema →
+  inline, oversized prose → honest truncation); the pre-existing
+  `TestIsReasoningStarved` and builder tests still pass; empty rounds now log
+  (`… returned no content and no tool calls (finish_reason=…, N chunks, M
+  bytes streamed)`). `gofmt`/`go vet`/`go build`/`go test ./...` and the
+  frontend `vite build`, `svelte-check`, `contrast` and `smoke` all green.
+
+- **Decision:** Proceed. The starvation hook is opt-in per call site, the
+  provider copy rule is preserved, and the schema-tools fallback is the same
+  mechanism that already existed for data sources with ≥ 10 tables.
+
 ## 2026-12-13 — Results layout revised: the table is shown, only the chrome collapses
 
 - **Change:** Reversal of the earlier "collapse everything" pass. The first pass

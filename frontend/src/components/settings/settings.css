@@ -285,9 +285,9 @@ h3 {
   border-radius: var(--radius-md);
   margin-bottom: var(--space-lg);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2xl);
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-lg);
   border: 1px solid var(--border-primary);
 }
 
@@ -311,6 +311,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: var(--space-lg);
+  flex-wrap: wrap;
 }
 
 .data-source-info {
@@ -350,6 +351,7 @@ h3 {
   display: flex;
   align-items: center;
   gap: var(--space-lg);
+  flex-wrap: wrap;
 }
 
 .data-source-details {
@@ -391,18 +393,43 @@ h3 {
   border: 1px solid rgba(129, 236, 236, 0.3);
 }
 
-.provider-actions {
-  display: flex;
-  gap: var(--space-md);
-  flex-shrink: 0;
-  flex-wrap: nowrap;
+.badge.archived {
+  background: var(--bg-primary);
+  color: var(--text-muted);
+  border: 1px solid var(--border-primary);
 }
 
+/* Archived rows are dimmed but stay fully interactive (Edit / Unarchive). */
+.provider-card.archived,
+.data-source-item.archived {
+  opacity: 0.6;
+}
+
+/* "Show archived" toggle in a Settings tab header row. Pushed left so the
+ * primary "+ Add" button keeps the right-hand position. */
+.settings-header-row .archived-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  font-size: var(--font-base);
+  color: var(--text-muted);
+  cursor: pointer;
+  margin-right: auto;
+}
+.settings-header-row .archived-toggle input { cursor: pointer; }
+
+/* Card actions live on their own wrapping footer row, so the identity +
+ * details block above always gets the full card width and the buttons never
+ * squeeze it or overflow. */
+.provider-actions,
 .data-source-actions {
   display: flex;
   gap: var(--space-md);
-  flex-shrink: 0;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--border-primary);
+  min-width: 0;
 }
 
 .empty-hint {
@@ -1424,4 +1451,111 @@ input:checked + .slider:before {
   color: var(--text-primary);
   font-size: var(--font-base);
   line-height: 1.6;
+}
+
+/* ---------------------------------------------------------------------------
+   Form controls — checkboxes & dropdowns
+   General and Defaults use bare <input type="checkbox"> and <select> inside
+   labels, which otherwise render as native OS widgets. These rules make them
+   match the rest of the app (accent colour, dark-mode aware surfaces, an
+   on-demand focus ring) while staying keyboard- and screen-reader-friendly.
+   Scoped to the settings shell so nothing outside Settings changes.
+   --------------------------------------------------------------------------- */
+
+/* Checkbox: draw the box ourselves so the checked state uses the accent. */
+.settings-container input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: 1.125rem;
+  height: 1.125rem;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--text-muted);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-input);
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.settings-container input[type="checkbox"]:hover {
+  border-color: var(--color-accent);
+}
+
+.settings-container input[type="checkbox"]:checked {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent);
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round' d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 0.8rem 0.8rem;
+}
+
+.settings-container input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--color-accent-light);
+}
+
+.settings-container input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The label is the click target; keep the box optically centred with text and
+   give the row breathing room above and below. */
+.settings-container .checkbox-group > label,
+.settings-container label.checkbox-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding-block: var(--space-md);
+  font-size: var(--font-base);
+  color: var(--text-primary);
+  cursor: pointer;
+  user-select: none;
+}
+
+/* Dropdown: replace the OS arrow with a chevron that works on both themes. */
+.settings-container select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-block: 0.8rem;
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%238c8c94' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.65rem center;
+  background-size: 0.8rem 0.8rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* Keep adjacent text/number fields the same height as the roomier dropdowns,
+   so form grids (e.g. Name + Type) stay aligned. Checkboxes are excluded. */
+.settings-container .form-group input:not([type="checkbox"]),
+.settings-container .form-group select {
+  padding-block: 0.8rem;
+}
+
+.settings-container select:hover {
+  border-color: var(--text-muted);
+}
+
+.settings-container select:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 3px var(--color-accent-light);
+}
+
+.settings-container select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Options still render in the platform popup; give them theme-appropriate
+   colours where the platform honours it. */
+.settings-container select option {
+  background: var(--bg-primary);
+  color: var(--text-primary);
 }

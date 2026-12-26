@@ -266,6 +266,7 @@ type AgentLoopConfig struct {
 	ResponseRespondParseError               string `json:"response_respond_parse_error"`
 	ResponseLoopExhausted                   string `json:"response_loop_exhausted"`
 	ResponseEmptyTruncated                  string `json:"response_empty_truncated"`
+	ResponseReasoningStarved                string `json:"response_reasoning_starved"`
 	ResponseContextOverflow                 string `json:"response_context_overflow"`
 	ResponseSummarizationRequiresFinalQuery string `json:"response_summarization_requires_final_query"`
 	ResponseQueryErrorRequiresRetry         string `json:"response_query_error_requires_retry"`
@@ -341,6 +342,14 @@ type LoopConfig struct {
 	StreamingEnabled            bool
 	SummarizationTimeoutSeconds int
 	AgentConfig                 *AgentLoopConfig
+
+	// RetryWithoutReasoning, when non-nil, returns an LLM client that runs the
+	// same provider with hidden reasoning disabled. The loop calls it at most
+	// once, when a round was killed by the output-token limit before producing
+	// any answer (see IsReasoningStarved), so a starved round can be retried
+	// instead of being shown to the user as a truncated reply. The engine never
+	// constructs clients itself — the caller owns provider configuration.
+	RetryWithoutReasoning func() (LLMClient, bool)
 }
 
 // ---------------------------------------------------------------------------

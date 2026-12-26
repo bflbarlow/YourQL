@@ -280,6 +280,7 @@ type LLMProviderSetting struct {
 	BaseURL         string `json:"baseURL,omitempty"`
 	IsDefault       bool   `json:"is_default"`
 	IsActive        bool   `json:"is_active"`
+	Archived        bool   `json:"archived"`
 	MaxTokens       int    `json:"maxTokens"`
 	ModelMaxTokens  int    `json:"modelMaxTokens"`
 	ContextWindow   int    `json:"contextWindow"`
@@ -326,6 +327,7 @@ func (a *App) ListLLMProviders() ([]LLMProviderSetting, error) {
 			BaseURL:         baseURL,
 			IsDefault:       p.IsDefault,
 			IsActive:        p.IsActive,
+			Archived:        p.Archived,
 			MaxTokens:       maxTokens,
 			ModelMaxTokens:  modelMaxTokens,
 			ContextWindow:   contextWindow,
@@ -375,6 +377,12 @@ func normalizeReasoningEffort(v string) *string {
 
 func (a *App) DeleteLLMProvider(id uint) error {
 	return services.DeleteLLMProvider(id)
+}
+
+// ArchiveLLMProvider hides (archived=true) or restores (archived=false) a model
+// configuration without deleting it. The current default cannot be archived.
+func (a *App) ArchiveLLMProvider(id uint, archived bool) error {
+	return services.SetLLMProviderArchived(id, archived)
 }
 
 // DetectModelMaxTokens attempts to detect the model's maximum output tokens.
@@ -428,6 +436,7 @@ type DataSourceSetting struct {
 	SSLMode              string `json:"sslMode,omitempty"`
 	IsDefault            bool   `json:"is_default"`
 	IsActive             bool   `json:"is_active"`
+	Archived             bool   `json:"archived"`
 	ExplorationAllowed   bool   `json:"exploration_allowed"`
 	MaxExplorationRounds int    `json:"max_exploration_rounds"`
 	ExplorationSafety    string `json:"exploration_safety"`
@@ -437,7 +446,7 @@ type DataSourceSetting struct {
 	FileType             string `json:"file_type,omitempty"`
 }
 
-// ConnectionInfo is the RBS §8.9.4 discovery surface: a logical connection name
+// ConnectionInfo is the HDVB §8.9.4 discovery surface: a logical connection name
 // and its SQL dialect. It deliberately omits host, port, database, username,
 // password, DSN, and the backing data-source id.
 type ConnectionInfo struct {
@@ -524,6 +533,7 @@ func (a *App) ListDataSources() ([]DataSourceSetting, error) {
 			SSLMode:              sslMode,
 			IsDefault:            c.IsDefault,
 			IsActive:             c.IsActive,
+			Archived:             c.Archived,
 			ExplorationAllowed:   explorationAllowed,
 			MaxExplorationRounds: maxExplorationRounds,
 			ExplorationSafety:    explorationSafety,
@@ -536,7 +546,7 @@ func (a *App) ListDataSources() ([]DataSourceSetting, error) {
 	return settings, nil
 }
 
-// ListConnections returns the logical connections a bundle may name (RBS
+// ListConnections returns the logical connections a bundle may name (HDVB
 // §8.9.4). Names + dialects only; never a host, port, database, credential, or
 // DSN.
 func (a *App) ListConnections() ([]ConnectionInfo, error) {
@@ -552,13 +562,43 @@ func (a *App) ListConnections() ([]ConnectionInfo, error) {
 }
 
 func (a *App) CreateDataSource(name, dbType, host string, port int, database, username, password, sslMode, config, extra, filePath, fileType string) error {
-	_, err := services.CreateDataSource(name, dbType, host, port, database, username, password, sslMode, config, extra, filePath, fileType)
-	return err
+	conn, err := services.CreateDataSource(name, dbType, host, port, database, username, password, sslMode, config, extra, filePath, fileType)
+	if err != nil {
+		return err
+	}
+	// Sandboxed builds: persist the security-scoped bookmark captured when the
+	// file was chosen, so the data source keeps working across launches.
+	return services.AttachFileAccess(conn.ID, filePath)
 }
 
 func (a *App) UpdateDataSource(id uint, name, host, database, username, password, sslMode, filePath, fileType string, port int, config, extra string) error {
-	_, err := services.UpdateDataSource(id, &name, &host, &port, &database, &username, &password, &sslMode, &config, &extra, &filePath, &fileType)
-	return err
+	if _, err := services.UpdateDataSource(id, &name, &host, &port, &database, &username, &password, &sslMode, &config, &extra, &filePath, &fileType); err != nil {
+		return err
+	}
+	return services.AttachFileAccess(id, filePath)
+}
+
+// PickDataFile opens a native open panel for a CSV/Excel file and, on a
+// sandboxed build, captures a security-scoped bookmark so the resulting data
+// source keeps read access after this launch. Returns "" if cancelled.
+func (a *App) PickDataFile() (string, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Choose a Data File",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "Data files", Pattern: "*.csv;*.xlsx;*.xls"},
+		},
+	})
+	if err != nil || path == "" {
+		return path, err
+	}
+	if services.IsSandboxed() {
+		bm, berr := services.CreateFileBookmark(path)
+		if berr != nil {
+			return path, fmt.Errorf("could not retain access to the file: %w", berr)
+		}
+		services.RememberPickedFileBookmark(path, bm)
+	}
+	return path, nil
 }
 
 // GetSupportedDBTypes returns metadata about all registered database types.
@@ -568,6 +608,12 @@ func (a *App) GetSupportedDBTypes() []services.DBTypeInfo {
 
 func (a *App) DeleteDataSource(id uint) error {
 	return services.DeleteDataSource(id)
+}
+
+// ArchiveDataSource hides (archived=true) or restores (archived=false) a data
+// source without deleting it. The current default cannot be archived.
+func (a *App) ArchiveDataSource(id uint, archived bool) error {
+	return services.SetDataSourceArchived(id, archived)
 }
 
 func (a *App) SetDefaultDataSource(id uint) error {
@@ -1135,19 +1181,38 @@ func (a *App) UpdateDiscussionDefaults(defaults models.DiscussionDefaults) error
 // Auto-updater
 // ---------------------------------------------------------------------------
 
-// CheckForUpdate queries the GitHub Releases API for a newer version.
+// CheckForUpdate queries the GitHub Releases API for a newer version. It is
+// unavailable in Mac App Store builds, where Apple delivers updates.
 func (a *App) CheckForUpdate() (*services.UpdateInfo, error) {
+	if services.IsAppStoreBuild {
+		return nil, fmt.Errorf("updates are delivered by the App Store")
+	}
 	return services.CheckForUpdate(appVersion)
 }
 
-// DownloadUpdate downloads and verifies the new release asset.
+// DownloadUpdate downloads and verifies the new release asset. It is
+// unavailable in Mac App Store builds, which must not install code from
+// outside the store.
 func (a *App) DownloadUpdate(downloadURL, expectedSHA256 string) error {
+	if services.IsAppStoreBuild {
+		return fmt.Errorf("updates are delivered by the App Store")
+	}
 	return services.DownloadUpdate(downloadURL, expectedSHA256)
 }
 
 // PerformUpgradeRestart runs the OS-specific upgrade script and exits the app.
+// It is unavailable in Mac App Store builds.
 func (a *App) PerformUpgradeRestart() error {
+	if services.IsAppStoreBuild {
+		return fmt.Errorf("updates are delivered by the App Store")
+	}
 	return services.PerformUpgradeRestart()
+}
+
+// IsAppStoreBuild reports whether this build is distributed through the Mac
+// App Store. The UI hides the self-updater when true.
+func (a *App) IsAppStoreBuild() bool {
+	return services.IsAppStoreBuild
 }
 
 // ---------------------------------------------------------------------------
@@ -1400,6 +1465,49 @@ func (a *App) PickExistingDatabaseFile() (string, error) {
 			{DisplayName: "SQLite Database (*.db)", Pattern: "*.db"},
 		},
 	})
+}
+
+// NeedsDatabaseImport reports whether the first-launch "import an existing
+// database" prompt should be shown. True only on a sandboxed Mac App Store
+// build, and only until the user has resolved it once (see
+// SkipDatabaseImport / PickAndImportDatabase).
+func (a *App) NeedsDatabaseImport() bool {
+	return services.NeedsDatabaseImport()
+}
+
+// PickAndImportDatabase opens a native "Open File" dialog for an existing
+// YourQL database, copies it into the sandbox container, and restarts the app
+// to open it. Returns the imported path, or "" if the user cancelled (in which
+// case the prompt is NOT marked as resolved and can be shown again).
+func (a *App) PickAndImportDatabase() (string, error) {
+	path, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title: "Choose YourQL Database to Import",
+		Filters: []runtime.FileFilter{
+			{DisplayName: "SQLite Database (*.db)", Pattern: "*.db"},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if path == "" {
+		return "", nil // cancelled — leave the prompt unresolved
+	}
+	if err := services.ImportDatabaseFrom(path); err != nil {
+		return "", err
+	}
+	// The running process still holds the previous database open; relaunch so
+	// the imported one is loaded. In wails dev this returns a manual-restart
+	// message, which the caller can surface.
+	if err := services.RestartApp(); err != nil {
+		return path, err
+	}
+	return path, nil
+}
+
+// SkipDatabaseImport records that the user chose to start with a fresh
+// database, so the first-launch import prompt is not shown again.
+func (a *App) SkipDatabaseImport() error {
+	return services.SkipDatabaseImport()
 }
 
 // CreateAndSwitchToNewDatabase creates a blank, fully-migrated database at

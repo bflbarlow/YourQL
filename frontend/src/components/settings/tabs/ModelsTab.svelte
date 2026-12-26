@@ -1,7 +1,7 @@
 <script>
   // Models tab — extracted verbatim from SettingsView (state + handlers + markup).
   import {
-    CreateLLMProvider, UpdateLLMProvider, DeleteLLMProvider,
+    CreateLLMProvider, UpdateLLMProvider, DeleteLLMProvider, ArchiveLLMProvider,
     SetDefaultLLMProvider, TestLLMProviderConnection, DetectModelMaxTokens
   } from '../../../../wailsjs/go/main/App.js'
 
@@ -22,6 +22,10 @@
   let isNewLLM = $state(false)
   let editingLLMProvider = $state(null)
   let llmStatus = $state('')
+  let showArchived = $state(false)
+
+  // Archived configurations are hidden unless "Show archived" is on.
+  let visibleProviders = $derived(llmProviders.filter(p => showArchived || !p.archived))
 
   async function handleSaveLLM() {
     llmStatus = ''
@@ -95,6 +99,17 @@
     try {
       await SetDefaultLLMProvider(id)
       llmStatus = 'Default provider updated'
+      onUpdate()
+    } catch (e) {
+      llmStatus = 'Error: ' + e.toString()
+    }
+  }
+
+  async function handleArchiveLLM(provider) {
+    const archiving = !provider.archived
+    try {
+      await ArchiveLLMProvider(provider.id, archiving)
+      llmStatus = archiving ? 'Provider archived' : 'Provider restored'
       onUpdate()
     } catch (e) {
       llmStatus = 'Error: ' + e.toString()
@@ -208,6 +223,10 @@
     <div class="safety-hint">The models you configure will have access to the databases you configure.</div>
 
     <div class="settings-header-row">
+      <label class="archived-toggle">
+        <input type="checkbox" bind:checked={showArchived} />
+        Show archived
+      </label>
       <button class="btn btn-primary" onclick={startNewLLM}>+ Add Provider</button>
     </div>
 
@@ -219,11 +238,11 @@
 
     <div class="providers-list">
       <h4>Configured Providers</h4>
-      {#if llmProviders.length === 0}
+      {#if visibleProviders.length === 0}
         <p class="empty-hint">No providers configured yet</p>
       {:else}
-        {#each llmProviders as provider}
-          <div class="provider-card">
+        {#each visibleProviders as provider}
+          <div class="provider-card" class:archived={provider.archived}>
             <div class="provider-card-left">
               <div class="provider-info">
                 <span class="provider-name">{provider.name}</span>
@@ -238,12 +257,20 @@
                 {#if provider.is_default}
                   <span class="badge default">Default</span>
                 {/if}
+                {#if provider.archived}
+                  <span class="badge archived">Archived</span>
+                {/if}
               </div>
             </div>
             <div class="provider-actions">
-              <button class="btn btn-small" onclick={() => handleSetDefaultLLM(provider.id)}>Set as Default</button>
+              {#if !provider.archived}
+                <button class="btn btn-small" onclick={() => handleSetDefaultLLM(provider.id)}>Set as Default</button>
+              {/if}
               <button class="btn btn-small" onclick={() => startEditLLM(provider)}>Edit</button>
-              <button class="btn btn-small" onclick={() => handleTestLLM(provider.id)}>Test</button>
+              {#if !provider.archived}
+                <button class="btn btn-small" onclick={() => handleTestLLM(provider.id)}>Test</button>
+              {/if}
+              <button class="btn btn-small" onclick={() => handleArchiveLLM(provider)}>{provider.archived ? 'Unarchive' : 'Archive'}</button>
               <button class="btn btn-small btn-danger" onclick={() => handleDeleteLLM(provider.id)}>Delete</button>
             </div>
           </div>

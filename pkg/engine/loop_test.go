@@ -338,3 +338,86 @@ func TestRoundCapExhaustion(t *testing.T) {
 		t.Fatalf("expected 1 clarification on exhaustion, got %d", len(out.clarifications))
 	}
 }
+
+// ---------------------------------------------------------------------------
+// Reasoning-starvation recovery (fix for the "[N chunks, M bytes]" reply)
+// ---------------------------------------------------------------------------
+
+// starvedMsg is the exact signature of a reasoning model that spent its whole
+// output budget on hidden reasoning: finish_reason=length, no content, no tools.
+func starvedMsg() *ChatMessage {
+	return &ChatMessage{FinishReason: "length"}
+}
+
+func TestReasoningStarvationRetriesWithReasoningDisabled(t *testing.T) {
+	primary := &mockLLM{responses: []*ChatMessage{starvedMsg()}}
+	retry := &mockLLM{responses: []*ChatMessage{{Content: "Recovered answer"}}}
+	escalated := 0
+	cfg := baseConfig()
+	cfg.RetryWithoutReasoning = func() (LLMClient, bool) {
+		escalated++
+		return retry, true
+	}
+
+	out := &mockOutput{}
+	loop := newLoop(primary, &mockQueryExec{}, out)
+	if _, err := loop.Run(context.Background(), baseInput(), cfg); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if escalated != 1 {
+		t.Fatalf("expected exactly 1 reasoning-disabled retry client request, got %d", escalated)
+	}
+	if primary.calls != 1 {
+		t.Errorf("expected the primary client to run the starved round once, got %d", primary.calls)
+	}
+	if retry.calls != 1 {
+		t.Errorf("expected the retry client to re-run the round once, got %d", retry.calls)
+	}
+	if len(out.finalCalls) != 1 || out.finalCalls[0].Text != "Recovered answer" {
+		t.Fatalf("expected the retried answer to be emitted, got %+v", out.finalCalls)
+	}
+	if len(out.clarifications) != 0 {
+		t.Errorf("expected no clarification, got %+v", out.clarifications)
+	}
+}
+
+func TestReasoningStarvationFailsAfterEscalation(t *testing.T) {
+	primary := &mockLLM{responses: []*ChatMessage{starvedMsg()}}
+	retry := &mockLLM{responses: []*ChatMessage{starvedMsg()}}
+	cfg := baseConfig()
+	cfg.RetryWithoutReasoning = func() (LLMClient, bool) { return retry, true }
+	cfg.AgentConfig = &AgentLoopConfig{ResponseReasoningStarved: "raise Max Tokens"}
+
+	out := &mockOutput{}
+	loop := newLoop(primary, &mockQueryExec{}, out)
+	if _, err := loop.Run(context.Background(), baseInput(), cfg); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if len(out.clarifications) != 1 {
+		t.Fatalf("expected 1 clarification after two starved rounds, got %d", len(out.clarifications))
+	}
+	if out.clarifications[0].Category != "reasoning_starved" {
+		t.Errorf("expected category reasoning_starved, got %q", out.clarifications[0].Category)
+	}
+	if out.clarifications[0].Message != "raise Max Tokens" {
+		t.Errorf("expected the configured message, got %q", out.clarifications[0].Message)
+	}
+}
+
+func TestReasoningStarvationWithoutRetryClientFailsFast(t *testing.T) {
+	primary := &mockLLM{responses: []*ChatMessage{starvedMsg()}}
+	cfg := baseConfig()
+	cfg.AgentConfig = &AgentLoopConfig{ResponseReasoningStarved: "names the fix"}
+
+	out := &mockOutput{}
+	loop := newLoop(primary, &mockQueryExec{}, out)
+	if _, err := loop.Run(context.Background(), baseInput(), cfg); err != nil {
+		t.Fatalf("Run returned error: %v", err)
+	}
+	if primary.calls != 1 {
+		t.Errorf("expected a single round when no retry client is available, got %d", primary.calls)
+	}
+	if len(out.clarifications) != 1 || out.clarifications[0].Category != "reasoning_starved" {
+		t.Fatalf("expected a reasoning_starved clarification, got %+v", out.clarifications)
+	}
+}

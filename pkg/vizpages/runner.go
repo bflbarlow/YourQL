@@ -19,7 +19,7 @@ type Executor interface {
 }
 
 // ConnectionResolver resolves a logical connection name to the executor and
-// driver placeholder style for that database (RBS §8.9). It is the
+// driver placeholder style for that database (HDVB §8.9). It is the
 // multi-connection seam: when set on a Runner, each query is routed to the
 // executor of the connection it names, so one bundle may read from several
 // databases. When nil, the Runner uses its single Executor for every query.
@@ -76,11 +76,18 @@ type RunOptions struct {
 	Style   PlaceholderStyle // driver placeholder syntax
 	// Connection and Dialect are the host-resolved logical connection name and
 	// dialect for the bundle's default connection. They are stamped into the
-	// RBS/1 manifest used for the bundle hash (§3.5) so the run-time hash agrees
+	// HDVB/1 manifest used for the bundle hash (§3.5) so the run-time hash agrees
 	// with the exported bundle. Empty means "use the manifest's effective
 	// connection/dialect".
 	Connection string
 	Dialect    string
+	// UserAssets are the page's authored assets (HDVB §6.4), loaded by the host
+	// and inlined at assemble time. They are also inputs to the HDVB/1 hash.
+	UserAssets []UserAsset
+	// Datasources are the sanitized connection descriptors (§4.7) the host
+	// auto-emits for the bound data source. They are stamped into the same
+	// manifest the exporter writes so the run-time and export-time hashes agree.
+	Datasources []DataSourceSpec
 }
 
 // RunError is a categorized run failure.
@@ -111,7 +118,7 @@ type Result struct {
 type Runner struct {
 	Executor Executor
 	// Connections, when non-nil, routes each query to the executor of the
-	// logical connection the query names (RBS §8.9). When nil, Executor runs
+	// logical connection the query names (HDVB §8.9). When nil, Executor runs
 	// every query.
 	Connections ConnectionResolver
 	Store       Store
@@ -152,7 +159,7 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 	var firstErr *RunError
 
 	for _, q := range b.Queries {
-		// Resolve the query's connection (RBS §8.9): a bundle may route each
+		// Resolve the query's connection (HDVB §8.9): a bundle may route each
 		// query to a different database, so the executor and the driver's
 		// placeholder style are chosen per query.
 		exec := r.Executor
@@ -221,7 +228,7 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 	durMS := int(r.Now().Sub(start).Milliseconds())
 	runInfo := RunInfo{StartedAt: start.UTC().Format(time.RFC3339), DurationMS: durMS, RowCount: totalRows}
 
-	// Resolve assets up front: they are content-addressed inputs to the RBS/1
+	// Resolve assets up front: they are content-addressed inputs to the HDVB/1
 	// bundle hash (§3.5), and the same slice is reused for assembly. A failure
 	// still degrades to the Page view (not a hard run error), as before.
 	var assets []ResolvedAsset
@@ -230,22 +237,25 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 		assets, assetErr = r.Assets.Resolve(b.Manifest.Libraries)
 	}
 
-	// RBS/1 bundle hash over manifest + entry + query files + resolved assets.
+	// HDVB/1 bundle hash over manifest + entry + query files + resolved assets.
 	// The manifest is rendered with the host-resolved connection/dialect so this
 	// hash equals the one the exporter records in the same bundle.
-	rbsManifest, _ := BuildRBSManifestYAML(b.Manifest, opts.Connection, opts.Dialect)
-	rbsHash := BundleHashFiles(b.RBSFileSet(rbsManifest, assets))
+	if len(opts.Datasources) > 0 {
+		b.Manifest.Datasources = opts.Datasources
+	}
+	hdvbManifest, _ := BuildHDVBManifestYAML(b.Manifest, opts.Connection, opts.Dialect)
+	hdvbHash := BundleHashFiles(b.HDVBFileSet(hdvbManifest, assets, opts.UserAssets))
 
 	page := PageInfo{ID: opts.PageID, Name: b.Manifest.Name, Description: b.Manifest.Description}
 	// Collect per-query failures so the payload carries `error` for each failed
-	// query (RBS §7): a partial run must be representable to the page.
+	// query (HDVB §7): a partial run must be representable to the page.
 	errs := map[string]string{}
 	for _, m := range metas {
 		if m.Error != "" {
 			errs[m.Name] = m.Error
 		}
 	}
-	payload := BuildPayload(page, bundleHash, rbsHash, sqlParams, filterValues, opts.Theme, runInfo, results, truncated, errs)
+	payload := BuildPayload(page, bundleHash, hdvbHash, sqlParams, filterValues, opts.Theme, runInfo, results, truncated, errs)
 
 	res := &Result{
 		Status:     "success",
@@ -264,9 +274,10 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 			res.Status = "error"
 		} else {
 			doc, err := Assemble(b, payload, assets, AssembleOptions{
-				Nonce:  opts.Nonce,
-				Theme:  opts.Theme,
-				Height: b.Manifest.Render.Height,
+				Nonce:      opts.Nonce,
+				Theme:      opts.Theme,
+				Height:     b.Manifest.Render.Height,
+				UserAssets: opts.UserAssets,
 			})
 			if err != nil {
 				res.Err = &RunError{Category: "asset_unavailable", Message: SanitizeError(err.Error())}
@@ -276,7 +287,7 @@ func (r *Runner) Run(ctx context.Context, b *Bundle, opts RunOptions, validateOp
 			}
 		}
 	} else {
-		doc, err := Assemble(b, payload, nil, AssembleOptions{Nonce: opts.Nonce, Theme: opts.Theme, Height: b.Manifest.Render.Height})
+		doc, err := Assemble(b, payload, nil, AssembleOptions{Nonce: opts.Nonce, Theme: opts.Theme, Height: b.Manifest.Render.Height, UserAssets: opts.UserAssets})
 		if err == nil {
 			res.Document = doc
 		}

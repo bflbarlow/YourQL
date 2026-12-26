@@ -24,6 +24,8 @@
   let showArchived = $state(false)
   let searchQuery = $state('')
   let filterTag = $state('')
+  let filterDataSource = $state('')
+  let filterLLM = $state('')
   let settingsPage = $state(null)
   let rowTagPopoverForId = $state(null)
 
@@ -34,6 +36,12 @@
   let filtered = $derived(
     (pages || []).filter((p) => {
       if (filterTag && !(p.tags || []).includes(filterTag)) return false
+      if (filterDataSource && p.data_source_id !== +filterDataSource) {
+        if (!p.pinned) return false
+      }
+      if (filterLLM && p.llm_provider_id !== +filterLLM) {
+        if (!p.pinned) return false
+      }
       if (searchQuery) {
         const q = searchQuery.toLowerCase()
         const hay = [
@@ -89,6 +97,8 @@
   function clearFilters() {
     searchQuery = ''
     filterTag = ''
+    filterDataSource = ''
+    filterLLM = ''
   }
 
   function statusBadge(p) {
@@ -126,6 +136,18 @@
           </button>
         {/if}
       </div>
+      <select class="filter-select" bind:value={filterDataSource}>
+        <option value="">All data sources</option>
+        {#each dataSources as ds}
+          <option value={ds.id}>{ds.name}</option>
+        {/each}
+      </select>
+      <select class="filter-select" bind:value={filterLLM}>
+        <option value="">All models</option>
+        {#each providers as pr}
+          <option value={pr.id}>{pr.name}</option>
+        {/each}
+      </select>
       <select class="filter-select" bind:value={filterTag}>
         <option value="">All tags</option>
         {#each allTags as tag}
@@ -133,9 +155,15 @@
         {/each}
       </select>
     </div>
-    {#if searchQuery || filterTag}
+    {#if searchQuery || filterTag || filterDataSource || filterLLM}
       <div class="active-filters-row">
         <span class="active-filters-label">{filtered.length} of {pages.length} dashboards</span>
+        {#if filterDataSource}
+          <span class="filter-pill">{dataSourceNameByID[+filterDataSource] || 'Data source'} <button onclick={() => (filterDataSource = '')} title="Remove filter"><X size={11} /></button></span>
+        {/if}
+        {#if filterLLM}
+          <span class="filter-pill">{providerNameByID[+filterLLM] || 'Model'} <button onclick={() => (filterLLM = '')} title="Remove filter"><X size={11} /></button></span>
+        {/if}
         {#if filterTag}
           <span class="filter-pill">{filterTag} <button onclick={() => (filterTag = '')} title="Remove filter"><X size={11} /></button></span>
         {/if}
@@ -158,7 +186,7 @@
     {:else if filtered.length === 0}
       <EmptyState
         title="No dashboards match your filters."
-        hint="Try broadening your search or clearing the tag filter."
+        hint="Try broadening your search or clearing the filters."
         actionLabel="Clear filters"
         onaction={clearFilters}
       />
@@ -235,7 +263,12 @@
   open={!!settingsPage}
   {dataSources}
   llmProviders={providers}
-  onclose={(changed) => { settingsPage = null; if (changed) load() }}
+  onclose={(changed, duplicated) => {
+    settingsPage = null
+    // Duplicating hands back the new copy so it can be opened directly.
+    if (duplicated) onOpen?.(duplicated.id)
+    else if (changed) load()
+  }}
 />
 
 <style>

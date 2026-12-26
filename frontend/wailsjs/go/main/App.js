@@ -10,8 +10,20 @@ export function AddTagToVizPage(arg1, arg2) {
   return window['go']['main']['App']['AddTagToVizPage'](arg1, arg2);
 }
 
+export function AddVizPageAssets(arg1) {
+  return window['go']['main']['App']['AddVizPageAssets'](arg1);
+}
+
 export function ArchiveConversation(arg1) {
   return window['go']['main']['App']['ArchiveConversation'](arg1);
+}
+
+export function ArchiveDataSource(arg1, arg2) {
+  return window['go']['main']['App']['ArchiveDataSource'](arg1, arg2);
+}
+
+export function ArchiveLLMProvider(arg1, arg2) {
+  return window['go']['main']['App']['ArchiveLLMProvider'](arg1, arg2);
 }
 
 export function BuildVizPage(arg1) {
@@ -106,6 +118,10 @@ export function DeleteVizPage(arg1) {
   return window['go']['main']['App']['DeleteVizPage'](arg1);
 }
 
+export function DeleteVizPageUserAsset(arg1, arg2) {
+  return window['go']['main']['App']['DeleteVizPageUserAsset'](arg1, arg2);
+}
+
 export function DetectModelMaxTokens(arg1) {
   return window['go']['main']['App']['DetectModelMaxTokens'](arg1);
 }
@@ -116,6 +132,10 @@ export function DownloadUpdate(arg1, arg2) {
 
 export function DuplicateConversation(arg1) {
   return window['go']['main']['App']['DuplicateConversation'](arg1);
+}
+
+export function DuplicateVizPage(arg1) {
+  return window['go']['main']['App']['DuplicateVizPage'](arg1);
 }
 
 export function ExportConversationHTML(arg1) {
@@ -254,6 +274,10 @@ export function GetVizPageRegistry() {
   return window['go']['main']['App']['GetVizPageRegistry']();
 }
 
+export function IsAppStoreBuild() {
+  return window['go']['main']['App']['IsAppStoreBuild']();
+}
+
 export function ListAllTags() {
   return window['go']['main']['App']['ListAllTags']();
 }
@@ -294,6 +318,10 @@ export function ListVizPageRuns(arg1, arg2) {
   return window['go']['main']['App']['ListVizPageRuns'](arg1, arg2);
 }
 
+export function ListVizPageUserAssets(arg1) {
+  return window['go']['main']['App']['ListVizPageUserAssets'](arg1);
+}
+
 export function ListVizPages(arg1) {
   return window['go']['main']['App']['ListVizPages'](arg1);
 }
@@ -302,12 +330,24 @@ export function MigrateGoogleAuthConfig(arg1, arg2) {
   return window['go']['main']['App']['MigrateGoogleAuthConfig'](arg1, arg2);
 }
 
+export function NeedsDatabaseImport() {
+  return window['go']['main']['App']['NeedsDatabaseImport']();
+}
+
 export function OpenOnlineTokenPage() {
   return window['go']['main']['App']['OpenOnlineTokenPage']();
 }
 
 export function PerformUpgradeRestart() {
   return window['go']['main']['App']['PerformUpgradeRestart']();
+}
+
+export function PickAndImportDatabase() {
+  return window['go']['main']['App']['PickAndImportDatabase']();
+}
+
+export function PickDataFile() {
+  return window['go']['main']['App']['PickDataFile']();
 }
 
 export function PickExistingDatabaseFile() {
@@ -440,6 +480,10 @@ export function SignInOnline() {
 
 export function SignOutOnline() {
   return window['go']['main']['App']['SignOutOnline']();
+}
+
+export function SkipDatabaseImport() {
+  return window['go']['main']['App']['SkipDatabaseImport']();
 }
 
 export function StartGoogleSheetsAuth(arg1) {

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"YourQL/pkg/models"
 	"YourQL/pkg/vizpages"
 )
 
@@ -18,7 +19,7 @@ import (
 // already-resolved inputs. ExportVizPageHTML and BuildVizPageBundle both go
 // through this one function so a bundle's document.html is byte-identical to
 // the standalone single-file export.
-func buildVizPageDocument(bundle *vizpages.Bundle, payload *vizpages.Payload, assets []vizpages.ResolvedAsset) (string, error) {
+func buildVizPageDocument(bundle *vizpages.Bundle, payload *vizpages.Payload, assets []vizpages.ResolvedAsset, userAssets []vizpages.UserAsset) (string, error) {
 	return vizpages.Assemble(bundle, payload, assets, vizpages.AssembleOptions{
 		Theme:      "light",
 		Height:     bundle.Manifest.Render.Height,
@@ -27,6 +28,7 @@ func buildVizPageDocument(bundle *vizpages.Bundle, payload *vizpages.Payload, as
 		ShowSQL:    true,
 		SQLText:    bundle.SQLText,
 		Footer:     true,
+		UserAssets: userAssets,
 	})
 }
 
@@ -34,9 +36,9 @@ func buildVizPageDocument(bundle *vizpages.Bundle, payload *vizpages.Payload, as
 // inlined libraries and the runtime bridge, but no run data. It is a pure
 // function of the bundle (so it never changes across refreshes) and carries no
 // nonce — a hosted shell trusts only the parent frame as a message source and
-// receives its payload as an injected <script id="report-payload"> element
-// (RBS §6.2 fallback).
-func buildVizPageShell(bundle *vizpages.Bundle, assets []vizpages.ResolvedAsset) (string, error) {
+// receives its payload as an injected <script id="hdvb-payload"> element
+// (HDVB §6.2 fallback).
+func buildVizPageShell(bundle *vizpages.Bundle, assets []vizpages.ResolvedAsset, userAssets []vizpages.UserAsset) (string, error) {
 	return vizpages.Assemble(bundle, nil, assets, vizpages.AssembleOptions{
 		Theme:      "light",
 		Height:     bundle.Manifest.Render.Height,
@@ -44,6 +46,7 @@ func buildVizPageShell(bundle *vizpages.Bundle, assets []vizpages.ResolvedAsset)
 		ShowSQL:    true,
 		SQLText:    bundle.SQLText,
 		Footer:     true,
+		UserAssets: userAssets,
 	})
 }
 
@@ -66,11 +69,15 @@ func ExportVizPageHTML(id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if payload == nil {
-		rbsHash := vizpages.BundleHashFiles(bundle.RBSFileSet("", assets))
-		payload = vizpages.BuildPayload(vizpages.PageInfo{ID: vp.ID, Name: vp.Name, Description: vp.Description}, vp.BundleHash, rbsHash, nil, nil, "light", vizpages.RunInfo{}, nil, nil, nil)
+	userAssets, err := LoadVizPageUserAssets(id)
+	if err != nil {
+		return "", err
 	}
-	return buildVizPageDocument(bundle, payload, assets)
+	if payload == nil {
+		hdvbHash := vizpages.BundleHashFiles(bundle.HDVBFileSet("", assets, userAssets))
+		payload = vizpages.BuildPayload(vizpages.PageInfo{ID: vp.ID, Name: vp.Name, Description: vp.Description}, vp.BundleHash, hdvbHash, nil, nil, "light", vizpages.RunInfo{}, nil, nil, nil)
+	}
+	return buildVizPageDocument(bundle, payload, assets, userAssets)
 }
 
 // ExportVizPageMarkdown returns a Markdown document with metadata, data tables,
@@ -213,7 +220,7 @@ func BuildVizPageCSVZip(id int64) ([]byte, error) {
 // BuildVizPageBundle produces a deterministic zip of the three artifacts, a
 // machine-readable manifest, resolved library assets, and (optionally) the last
 // run's data. It contains no credentials and no token.
-func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, error) {
+func BuildVizPageBundle(id int64, includeData bool, hostShell bool, redactDataSources bool) ([]byte, error) {
 	vp, err := GetVizPage(id)
 	if err != nil {
 		return nil, err
@@ -226,15 +233,25 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
+	userAssets, err := LoadVizPageUserAssets(id)
+	if err != nil {
+		return nil, err
+	}
 
-	// Resolve the RBS logical connection + dialect for this page's data source so
+	// Resolve the HDVB logical connection + dialect for this page's data source so
 	// the exported bundle names its connection (never an integer id).
 	connName, dialect := "", ""
+	var boundDS *models.DataSource
 	if ds, derr := GetDataSourceByID(uint(vp.DataSourceID)); derr == nil && ds != nil {
+		boundDS = ds
 		connName = connectionKey(ds.Name)
 		dialect = vizpages.DialectForDataSource(ds.Type)
 	}
-	rbsManifest, err := vizpages.BuildRBSManifestYAML(bundle.Manifest, connName, dialect)
+	// Auto-emit a sanitized datasource descriptor (§4.7) for the bound source so a
+	// catalog-less viewer can read the bundle and prompt for the connection.
+	// Redacted on publish (§8.9.9); author-declared descriptors win.
+	bundle.Manifest.Datasources = vizPageDataSourceDescriptors(bundle.Manifest, boundDS, connName, redactDataSources)
+	hdvbManifest, err := vizpages.BuildHDVBManifestYAML(bundle.Manifest, connName, dialect)
 	if err != nil {
 		return nil, err
 	}
@@ -255,7 +272,18 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 			"integrity": a.Integrity,
 			"license":   a.License,
 			"sha256":    fmt.Sprintf("%x", sum[:]),
-			"file":      fmt.Sprintf("assets/%x.%s", sum[:], a.Kind),
+			"file":      fmt.Sprintf("lib/%x.%s", sum[:], a.Kind),
+		})
+	}
+	userAssetManifest := make([]map[string]any, 0, len(userAssets))
+	for _, ua := range userAssets {
+		sum := sha256.Sum256(ua.Content)
+		userAssetManifest = append(userAssetManifest, map[string]any{
+			"name":       ua.Name,
+			"media_type": ua.MediaType,
+			"sha256":     fmt.Sprintf("%x", sum[:]),
+			"size":       len(ua.Content),
+			"file":       "assets/" + ua.Name,
 		})
 	}
 
@@ -266,15 +294,17 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 	manifest := map[string]any{
 		"schema":      "yourql.vizpage.bundle/1",
 		"bundle_hash": vp.BundleHash,
-		// rbs_hash is the RBS/1 bundle hash (§3.5) over exactly the files written
+		// hdvb_hash is the HDVB/1 bundle hash (§3.5) over exactly the files written
 		// to the portable bundle (manifest.yaml, entry, queries/*.sql, assets/*),
 		// so it matches the hash carried in the payload of a run.
-		"rbs_hash":       vizpages.BundleHashFiles(bundle.RBSFileSet(rbsManifest, assets)),
+		"hdvb_hash":      vizpages.BundleHashFiles(bundle.HDVBFileSet(hdvbManifest, assets, userAssets)),
 		"name":           vp.Name,
 		"description":    vp.Description,
 		"data_source_id": vp.DataSourceID,
 		"query_names":    queryNames,
 		"libraries":      assetManifest,
+		"assets":         userAssetManifest,
+		"datasources":    bundle.Manifest.Datasources,
 		"parameters":     bundle.Manifest.Parameters,
 		"render":         bundle.Manifest.Render,
 		"refresh":        bundle.Manifest.Refresh,
@@ -311,10 +341,10 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 		return nil, err
 	}
 
-	// --- RBS/1 bundle (portable): a clean manifest + one file per query + the
+	// --- HDVB/1 bundle (portable): a clean manifest + one file per query + the
 	// entry document. The legacy vizpage.* / manifest.json members above remain
-	// for the YourQL Online snapshot contract; an RBS host ignores them. ---
-	if err := write("manifest.yaml", rbsManifest); err != nil {
+	// for the YourQL Online snapshot contract; an HDVB host ignores them. ---
+	if err := write("manifest.yaml", hdvbManifest); err != nil {
 		return nil, err
 	}
 	for _, q := range bundle.Queries {
@@ -327,7 +357,12 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 	}
 	for _, a := range assets {
 		sum := sha256.Sum256([]byte(a.Content))
-		if err := write(fmt.Sprintf("assets/%x.%s", sum[:], a.Kind), a.Content); err != nil {
+		if err := write(fmt.Sprintf("lib/%x.%s", sum[:], a.Kind), a.Content); err != nil {
+			return nil, err
+		}
+	}
+	for _, ua := range userAssets {
+		if err := write("assets/"+ua.Name, string(ua.Content)); err != nil {
 			return nil, err
 		}
 	}
@@ -347,8 +382,8 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 	// BundleHash, so its presence cannot move bundle_hash or the idempotency key.
 	//
 	//  - hostShell (Online publish): a DATA-FREE shell, a pure function of the
-	//    bundle. The host injects the payload as a <script id="report-payload">
-	//    element at serve time (RBS §6.2 fallback), so a refresh replaces
+	//    bundle. The host injects the payload as a <script id="hdvb-payload">
+	//    element at serve time (HDVB §6.2 fallback), so a refresh replaces
 	//    data.json only and never rewrites this file. A self-contained baked
 	//    document is never shipped on this path — that would bake stale rows and
 	//    defeat refresh.
@@ -356,7 +391,7 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 	//    unzipped bundle stays directly runnable offline. Emitted only when a
 	//    real run exists.
 	if hostShell {
-		doc, err := buildVizPageShell(bundle, assets)
+		doc, err := buildVizPageShell(bundle, assets, userAssets)
 		if err != nil {
 			return nil, err
 		}
@@ -364,7 +399,7 @@ func BuildVizPageBundle(id int64, includeData bool, hostShell bool) ([]byte, err
 			return nil, err
 		}
 	} else if payload != nil {
-		doc, err := buildVizPageDocument(bundle, payload, assets)
+		doc, err := buildVizPageDocument(bundle, payload, assets, userAssets)
 		if err != nil {
 			return nil, err
 		}

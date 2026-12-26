@@ -38,6 +38,7 @@ export namespace engine {
 	    response_respond_parse_error: string;
 	    response_loop_exhausted: string;
 	    response_empty_truncated: string;
+	    response_reasoning_starved: string;
 	    response_context_overflow: string;
 	    response_summarization_requires_final_query: string;
 	    response_query_error_requires_retry: string;
@@ -86,6 +87,7 @@ export namespace engine {
 	        this.response_respond_parse_error = source["response_respond_parse_error"];
 	        this.response_loop_exhausted = source["response_loop_exhausted"];
 	        this.response_empty_truncated = source["response_empty_truncated"];
+	        this.response_reasoning_starved = source["response_reasoning_starved"];
 	        this.response_context_overflow = source["response_context_overflow"];
 	        this.response_summarization_requires_final_query = source["response_summarization_requires_final_query"];
 	        this.response_query_error_requires_retry = source["response_query_error_requires_retry"];
@@ -172,6 +174,7 @@ export namespace main {
 	    sslMode?: string;
 	    is_default: boolean;
 	    is_active: boolean;
+	    archived: boolean;
 	    exploration_allowed: boolean;
 	    max_exploration_rounds: number;
 	    exploration_safety: string;
@@ -196,6 +199,7 @@ export namespace main {
 	        this.sslMode = source["sslMode"];
 	        this.is_default = source["is_default"];
 	        this.is_active = source["is_active"];
+	        this.archived = source["archived"];
 	        this.exploration_allowed = source["exploration_allowed"];
 	        this.max_exploration_rounds = source["max_exploration_rounds"];
 	        this.exploration_safety = source["exploration_safety"];
@@ -237,6 +241,7 @@ export namespace main {
 	    baseURL?: string;
 	    is_default: boolean;
 	    is_active: boolean;
+	    archived: boolean;
 	    maxTokens: number;
 	    modelMaxTokens: number;
 	    contextWindow: number;
@@ -255,6 +260,7 @@ export namespace main {
 	        this.baseURL = source["baseURL"];
 	        this.is_default = source["is_default"];
 	        this.is_active = source["is_active"];
+	        this.archived = source["archived"];
 	        this.maxTokens = source["maxTokens"];
 	        this.modelMaxTokens = source["modelMaxTokens"];
 	        this.contextWindow = source["contextWindow"];
@@ -806,6 +812,49 @@ export namespace models {
 		    return a;
 		}
 	}
+	export class VizPageUserAsset {
+	    id: number;
+	    viz_page_id: number;
+	    name: string;
+	    media_type: string;
+	    sha256: string;
+	    size_bytes: number;
+	    // Go type: time
+	    created_at: any;
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageUserAsset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.viz_page_id = source["viz_page_id"];
+	        this.name = source["name"];
+	        this.media_type = source["media_type"];
+	        this.sha256 = source["sha256"];
+	        this.size_bytes = source["size_bytes"];
+	        this.created_at = this.convertValues(source["created_at"], null);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
 
 }
 
@@ -890,6 +939,40 @@ export namespace services {
 	        this.asset_checksum = source["asset_checksum"];
 	        this.published_at = source["published_at"];
 	    }
+	}
+	export class VizPageAssetAddResult {
+	    added: models.VizPageUserAsset[];
+	    problems: string[];
+	    assets: models.VizPageUserAsset[];
+	
+	    static createFrom(source: any = {}) {
+	        return new VizPageAssetAddResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.added = this.convertValues(source["added"], models.VizPageUserAsset);
+	        this.problems = source["problems"];
+	        this.assets = this.convertValues(source["assets"], models.VizPageUserAsset);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class VizPageBuilderTurn {
 	    role: string;

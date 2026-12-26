@@ -25,8 +25,11 @@
     RemoveTagFromConversation, GetTagsForConversation, ListSkills,
     ListLLMProviders, ListDataSources, GetDiscussionDefaults,
     GetAppVersion, CheckForUpdate, DownloadUpdate, PerformUpgradeRestart,
-    GetAppSetting, SetAppSetting, ShouldShowGettingStarted
+    IsAppStoreBuild,
+    GetAppSetting, SetAppSetting, ShouldShowGettingStarted,
+    NeedsDatabaseImport, PickAndImportDatabase, SkipDatabaseImport
   } from '../wailsjs/go/main/App.js'
+  import { confirm } from './lib/confirm.svelte.js'
   import { createDefaultConversation } from './lib/api.js'
   import { MessageSquare, Settings, X, Search, ChevronRight, ChevronLeft, Plus, Info, Pin, PinOff, Tag, BarChart3, UserRound } from 'lucide-svelte'
   import SettingsView from './components/settings/SettingsView.svelte'
@@ -87,6 +90,38 @@
   }
   initGettingStarted()
 
+  // --- Mac App Store (sandboxed) one-time database import ---
+  // A sandboxed build starts with an empty container and cannot read the old
+  // ~/.yourql/yourql.db, so offer a one-time, user-driven import of a database
+  // created with the direct-download (Developer ID) build.
+  async function initDatabaseImport() {
+    try {
+      if (!(await NeedsDatabaseImport())) return
+      const importIt = await confirm({
+        title: 'Import your existing database?',
+        body: 'YourQL for the Mac App Store runs in a sandbox and starts with a fresh database. If you used the direct-download version, you can copy that database in. Choose <strong>yourql.db</strong> — usually inside <code>~/.yourql/</code>.',
+        confirmLabel: 'Choose database…',
+        cancelLabel: 'Start fresh'
+      })
+      if (!importIt) {
+        await SkipDatabaseImport()
+        return
+      }
+      try {
+        const path = await PickAndImportDatabase()
+        // If the file picker was cancelled the prompt stays unresolved;
+        // offer it again so the choice is never silently lost.
+        if (!path) initDatabaseImport()
+      } catch (e) {
+        error = 'Database import failed: ' + e.toString()
+        initDatabaseImport()
+      }
+    } catch {
+      // Never trap the user behind this prompt.
+    }
+  }
+  initDatabaseImport()
+
   function dismissGettingStarted() {
     showGettingStarted = false
     SetAppSetting('getting_started_seen', 'true').catch(() => {})
@@ -101,6 +136,7 @@
 
   // --- Version & auto-update state ---
   let appVersion = $state('loading...')
+  let isAppStoreBuild = $state(false)
   let updateInfo = $state(null)
   let updateChecking = $state(false)
   let updateDownloading = $state(false)
@@ -112,6 +148,11 @@
       appVersion = await GetAppVersion()
     } catch {
       appVersion = 'unknown'
+    }
+    try {
+      isAppStoreBuild = await IsAppStoreBuild()
+    } catch {
+      isAppStoreBuild = false
     }
   }
   loadAppVersion()
@@ -175,6 +216,12 @@
   let selectedLLMProvider = $state(null)
   let selectedDataSource = $state(null)
 
+  // Archived configurations are hidden from the "New Discussion" pickers —
+  // except one already selected (e.g. carried in from a discussion default) so
+  // the <select> never blanks out silently.
+  let providerOptions = $derived(llmProviders.filter(p => !p.archived || p === selectedLLMProvider))
+  let sourceOptions = $derived(dataSources.filter(d => !d.archived || d === selectedDataSource))
+
   async function openNewDiscussionModal() {
     try {
       const defaults = await GetDiscussionDefaults()
@@ -228,6 +275,10 @@
   let searchQuery = $state('')
   let filterDataSource = $state('')
   let filterLLM = $state('')
+  let filterTag = $state('')
+  let allTags = $derived(
+    [...new Set((conversations || []).flatMap(c => c.tags || []))].sort()
+  )
 
   // Inline row-level tag popover
   let rowTagPopoverForId = $state(null)
@@ -236,6 +287,7 @@
     searchQuery = ''
     filterDataSource = ''
     filterLLM = ''
+    filterTag = ''
   }
 
   let filteredConversations = $derived(
@@ -254,6 +306,9 @@
         if (!conv.pinned) return false
       }
       if (filterLLM && conv.llm_provider_id !== +filterLLM) {
+        if (!conv.pinned) return false
+      }
+      if (filterTag && !(conv.tags || []).includes(filterTag)) {
         if (!conv.pinned) return false
       }
       return true
@@ -647,8 +702,14 @@
                 <option value={p.id}>{p.name}</option>
               {/each}
             </select>
+            <select class="filter-select" bind:value={filterTag}>
+              <option value="">All tags</option>
+              {#each allTags as tag}
+                <option value={tag}>{tag}</option>
+              {/each}
+            </select>
           </div>
-          {#if searchQuery || filterDataSource || filterLLM}
+          {#if searchQuery || filterDataSource || filterLLM || filterTag}
             <div class="active-filters-row">
               <span class="active-filters-label">{filteredConversations.length} of {conversations.length} discussions</span>
               {#if filterDataSource}
@@ -657,13 +718,16 @@
               {#if filterLLM}
                 <span class="filter-pill">{llmNameByID[+filterLLM]} <button onclick={() => filterLLM = ''} title="Remove filter"><X size={11} /></button></span>
               {/if}
+              {#if filterTag}
+                <span class="filter-pill">{filterTag} <button onclick={() => filterTag = ''} title="Remove filter"><X size={11} /></button></span>
+              {/if}
               <button class="btn-clear-filters" onclick={clearFilters}>Clear all</button>
             </div>
           {/if}
         </div>
         <div class="view-content">
           {#if filteredConversations.length === 0}
-            {#if searchQuery || filterDataSource || filterLLM}
+            {#if searchQuery || filterDataSource || filterLLM || filterTag}
               <EmptyState
                 title="No discussions match your filters."
                 hint="Try broadening your search or removing filters."
@@ -767,6 +831,7 @@
       <VizPageTab
         pageId={activeVizPageId}
         onBack={() => { activeView = 'vizpages' }}
+        onOpen={(id) => { activeVizPageId = id }}
       />
     {:else if activeView === 'settings'}
       <SettingsView
@@ -794,7 +859,9 @@
 
           <!-- Auto-update controls -->
           <div class="update-section">
-            {#if appVersion === 'dev' || appVersion === 'loading...'}
+            {#if isAppStoreBuild}
+              <span class="update-dev-note">Mac App Store build — updates are delivered by the App Store.</span>
+            {:else if appVersion === 'dev' || appVersion === 'loading...'}
               {#if appVersion === 'dev'}
                 <span class="update-dev-note">Development build — updates not available</span>
               {:else}
@@ -848,7 +915,7 @@
             <h3>Key Features</h3>
             <ul>
               <li>Ask questions about your data in plain English and get answers backed by real SQL queries</li>
-              <li>Connect to MySQL, PostgreSQL, SQLite, SQL Server, Snowflake, BigQuery, Redshift, MariaDB, CSV files, Excel files, and Google Sheets</li>
+              <li>Connect to MySQL, PostgreSQL, SQLite, SQL Server, Snowflake, BigQuery, Redshift, Databricks SQL Warehouses, MariaDB, CSV files, Excel files, and Google Sheets</li>
               <li>Use OpenAI, Anthropic Claude, Ollama, or any OpenAI-compatible endpoint — bring your own model</li>
               <li>Safe data exploration with configurable safety modes (strict, moderate, relaxed) — read-only by default</li>
               <li>Automatic chart generation — bar, line, pie, scatter, radar, and more</li>
@@ -919,7 +986,7 @@
       <label>LLM Provider</label>
       <select bind:value={selectedLLMProvider}>
         <option value={null}>Default</option>
-        {#each llmProviders as provider}
+        {#each providerOptions as provider}
           <option value={provider}>{provider.name}</option>
         {/each}
       </select>
@@ -929,7 +996,7 @@
       <label>Data Source</label>
       <select bind:value={selectedDataSource}>
         <option value={null}>Default</option>
-        {#each dataSources as conn}
+        {#each sourceOptions as conn}
           <option value={conn}>{conn.name} ({conn.type})</option>
         {/each}
       </select>
@@ -1234,6 +1301,7 @@
     display: flex;
     gap: var(--space-sm);
     align-items: center;
+    flex-wrap: wrap;
   }
   .search-input-wrapper {
     position: relative;
@@ -1250,7 +1318,7 @@
   .search-input {
     width: 100%;
     box-sizing: border-box;
-    padding: var(--space-sm) var(--space-2xl) var(--space-sm) calc(var(--space-md) * 2 + 15px);
+    padding: var(--space-lg) var(--space-2xl) var(--space-lg) calc(var(--space-md) * 2 + 15px);
     border: 1px solid var(--border-primary);
     border-radius: var(--radius-lg);
     background: var(--bg-input);
@@ -1280,12 +1348,18 @@
     background: var(--bg-surface);
   }
   .filter-select {
-    padding: var(--space-sm) var(--space-md);
+    -webkit-appearance: none;
+    appearance: none;
+    box-sizing: border-box;
+    padding: var(--space-lg) 2.25rem var(--space-lg) var(--space-md);
     border: 1px solid var(--border-primary);
     border-radius: var(--radius-lg);
-    background: var(--bg-input);
+    background-color: var(--bg-input);
     color: var(--text-primary);
-    font-size: var(--font-xs);
+    font-size: var(--font-sm);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238c8c94' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.7rem center;
     max-width: 11rem;
     cursor: pointer;
   }

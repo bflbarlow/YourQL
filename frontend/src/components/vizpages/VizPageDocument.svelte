@@ -1,6 +1,6 @@
 <script>
-  import { Download, FileText, Printer, Database, ChevronDown, ChevronRight, Image } from 'lucide-svelte'
-  import { ListVizPageQueries } from '../../../wailsjs/go/main/App.js'
+  import { Download, FileText, Printer, Database, ChevronDown, ChevronRight, Image, Upload, Trash2 } from 'lucide-svelte'
+  import { ListVizPageQueries, ListVizPageUserAssets, AddVizPageAssets, DeleteVizPageUserAsset } from '../../../wailsjs/go/main/App.js'
 
   let {
     page = null,
@@ -9,23 +9,68 @@
     registry = [],
     onExport = null,
     onPrint = null,
+    onAssetsChanged = null,
   } = $props()
 
   let showSQL = $state(true)
   let queryFiles = $state([])
+  let assets = $state([])
+  let assetError = $state('')
+  let assetsBusy = $state(false)
 
-  // The page's queries as individual files (RBS queries/<name>.sql). Fetched
-  // from the canonical sql_text so the view shows exactly what the bundle ships.
+  // The page's queries as individual files (HDVB queries/<name>.sql) and its
+  // author-uploaded assets. Fetched from the canonical sql_text so the view
+  // shows exactly what the bundle ships.
   $effect(() => {
     const id = page?.id
     if (!id) {
       queryFiles = []
+      assets = []
       return
     }
     ListVizPageQueries(id)
       .then((qs) => (queryFiles = qs || []))
       .catch(() => (queryFiles = []))
+    ListVizPageUserAssets(id)
+      .then((as) => (assets = as || []))
+      .catch(() => (assets = []))
   })
+
+  async function addAssets() {
+    if (!page?.id) return
+    assetsBusy = true
+    assetError = ''
+    try {
+      const res = await AddVizPageAssets(page.id)
+      assets = res?.assets || (await ListVizPageUserAssets(page.id)) || []
+      const problems = res?.problems || []
+      if (problems.length) assetError = problems.join('; ')
+      if ((res?.added || []).length) onAssetsChanged?.()
+    } catch (e) {
+      assetError = String(e)
+    } finally {
+      assetsBusy = false
+    }
+  }
+
+  async function removeAsset(a) {
+    if (!page?.id) return
+    assetError = ''
+    try {
+      await DeleteVizPageUserAsset(page.id, a.id)
+      assets = assets.filter((x) => x.id !== a.id)
+      onAssetsChanged?.()
+    } catch (e) {
+      assetError = String(e)
+    }
+  }
+
+  function fmtSize(n) {
+    if (n === null || n === undefined) return ''
+    if (n < 1024) return `${n} B`
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`
+  }
   const manifest = $derived.by(() => {
     try {
       return JSON.parse(page?.manifest_json || '{}')
@@ -154,6 +199,30 @@
     </section>
   {/if}
 
+  <section class="viz-doc-section">
+    <h3 class="asset-head">
+      <span>Assets {#if assets.length}<span class="rowcount">{assets.length}</span>{/if}</span>
+      <button class="btn" onclick={addAssets} disabled={assetsBusy}>
+        <Upload size={14} /> {assetsBusy ? 'Adding…' : 'Add files'}
+      </button>
+    </h3>
+    <p class="asset-hint">Images, fonts, GeoJSON, or JSON in the bundle under <code>assets/</code>. Reference one by its relative path (e.g. <code>&lt;img src="assets/logo.svg"&gt;</code>); the engine inlines it so the page renders offline.</p>
+    {#if assetError}<p class="asset-err">{assetError}</p>{/if}
+    {#if assets.length}
+      <ul class="assets">
+        {#each assets as a (a.id)}
+          <li>
+            <code>assets/{a.name}</code>
+            <span class="asset-meta">{a.media_type || 'file'} · {fmtSize(a.size_bytes)}</span>
+            <button class="asset-del" title="Remove" aria-label="Remove {a.name}" onclick={() => removeAsset(a)}>
+              <Trash2 size={13} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
   {#if runs.length}
     <section class="viz-doc-section">
       <h3>Run history</h3>
@@ -208,6 +277,18 @@
   .query-meta li, .libs li, .runs li { display: flex; gap: 10px; align-items: center; padding: 4px 0; flex-wrap: wrap; }
   .err { color: #b00020; }
   .lic { color: var(--text-tertiary); font-size: 0.75rem; }
+  .asset-head { display: flex; justify-content: space-between; align-items: center; }
+  .asset-hint { color: var(--text-tertiary); font-size: 0.8rem; margin: 0 0 8px; }
+  .asset-err { color: #b00020; margin: 0 0 6px; font-size: 0.8rem; }
+  .assets { list-style: none; margin: 0; padding: 0; font-size: 0.82rem; }
+  .assets li { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+  .asset-meta { color: var(--text-tertiary); font-size: 0.75rem; }
+  .asset-del {
+    margin-left: auto; display: inline-flex; align-items: center; padding: 3px 6px;
+    border: 1px solid var(--border-primary); border-radius: 4px; background: var(--bg-primary);
+    color: var(--text-secondary); cursor: pointer;
+  }
+  .asset-del:hover { color: #b00020; border-color: #b00020; }
   .disclosure { background: none; border: none; cursor: pointer; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; font-size: 0.85rem; padding: 0; }
   .sql { background: var(--bg-secondary); padding: 12px; border-radius: 6px; overflow: auto; font-size: 0.8rem; }
   .prompt { background: var(--bg-secondary); padding: 12px; border-radius: 6px; overflow: auto; font-size: 0.82rem; white-space: pre-wrap; word-break: break-word; margin: 0; color: var(--text-secondary); }

@@ -6,7 +6,7 @@ import (
 	"YourQL/pkg/vizpages"
 )
 
-// VizPageQueryFile is one query file of a viz page (RBS queries/<name>.sql).
+// VizPageQueryFile is one query file of a viz page (HDVB queries/<name>.sql).
 type VizPageQueryFile struct {
 	Name      string `json:"name"`
 	SQL       string `json:"sql"`
@@ -15,7 +15,7 @@ type VizPageQueryFile struct {
 
 // ListVizPageQueries returns a viz page's queries as individual files, parsed
 // from the canonical sql_text. This is the per-query view the editor shows; the
-// exported RBS bundle writes the same set as queries/<name>.sql, so what you
+// exported HDVB bundle writes the same set as queries/<name>.sql, so what you
 // see here is exactly what ships.
 func ListVizPageQueries(vizPageID int64) ([]VizPageQueryFile, error) {
 	vp, err := GetVizPage(vizPageID)

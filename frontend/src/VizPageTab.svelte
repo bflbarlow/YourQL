@@ -17,7 +17,7 @@
   import VizPageSettingsDialog from './components/vizpages/VizPageSettingsDialog.svelte'
   import Modal from './components/ui/Modal.svelte'
 
-  let { pageId = null, onBack = null } = $props()
+  let { pageId = null, onBack = null, onOpen = null } = $props()
 
   let page = $state(null)
   let parameters = $state([])
@@ -432,6 +432,7 @@
           {registry}
           onExport={handleExport}
           onPrint={() => PrintVizPage()}
+          onAssetsChanged={() => refresh('manual')}
         />
       </div>
     </div>
@@ -453,11 +454,13 @@
   {dataSources}
   {llmProviders}
   open={showSettings}
-  onclose={(changed, deleted) => {
+  ondeleted={() => onBack?.()}
+  onclose={(changed, duplicated) => {
     showSettings = false
-    // The dialog auto-saves on blur, so reload on any close (unless the page
-    // was deleted) to reflect a rename, data-source change, etc.
-    if (deleted) onBack?.()
+    // Duplicating hands back the copy, which is opened in place.
+    if (duplicated) onOpen?.(duplicated.id)
+    // The dialog auto-saves on blur, so reload on any other close to reflect a
+    // rename, data-source change, etc.
     else load()
   }}
 />

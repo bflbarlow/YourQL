@@ -1,8 +1,8 @@
 <script>
   // Data Sources tab — extracted verbatim from SettingsView.
   import {
-    CreateDataSource, UpdateDataSource, DeleteDataSource, SetDefaultDataSource,
-    TestDataSource, TestNewDataSource, GetSchemaPreview,
+    CreateDataSource, UpdateDataSource, DeleteDataSource, ArchiveDataSource, SetDefaultDataSource,
+    TestDataSource, TestNewDataSource, GetSchemaPreview, PickDataFile,
     StartGoogleSheetsAuth, StartGoogleSheetsAuthTemp,
     CancelGoogleSheetsAuth, CancelGoogleSheetsAuthTemp, RevokeGoogleSheetsAuth,
     MigrateGoogleAuthConfig
@@ -15,6 +15,10 @@
   let isNewConnection = $state(false)
   let selectedDataSource = $state(null)
   let showDBDetail = $state(false)
+  let showArchived = $state(false)
+
+  // Archived connections are hidden unless "Show archived" is on.
+  let visibleDataSources = $derived(dataSources.filter(c => showArchived || !c.archived))
 
   let dbDetailForm = $state({
     name: '', type: 'mysql', host: 'localhost', port: 3306,
@@ -31,6 +35,7 @@
     sqlite:     { database: true },
     snowflake:  { database: true, username: true, password: true },
     bigquery:       { database: true },
+    databricks:     { host: true, password: true },
     csv_file:        {},
     excel_file:      {},
     google_sheets:   { filePath: true }
@@ -38,6 +43,18 @@
 
   function isDBFieldRequired(type, field) {
     return dbRequiredFields[type]?.[field] ?? false
+  }
+
+  // Native open panel for a CSV/Excel file. On the sandboxed (Mac App Store)
+  // build the backend also captures a security-scoped bookmark for the file,
+  // which is persisted when the data source is saved.
+  async function browseDataFile() {
+    try {
+      const path = await PickDataFile()
+      if (path) dbDetailForm.filePath = path
+    } catch (e) {
+      alert('Could not select file: ' + e)
+    }
   }
 
   function defaultConfig() {
@@ -220,7 +237,7 @@
       dbStatus = 'Error: Spreadsheet ID is required'
       return
     }
-    if (!isFile && !isGoogleSheets && dbDetailForm.type !== 'sqlite' && !dbDetailForm.database.trim()) {
+    if (!isFile && !isGoogleSheets && dbDetailForm.type !== 'sqlite' && dbDetailForm.type !== 'databricks' && !dbDetailForm.database.trim()) {
       dbStatus = 'Error: Database name is required'
       return
     }
@@ -303,7 +320,7 @@
       dbStatus = 'Error: File path is required'
       return
     }
-    if (!isFile && dbDetailForm.type !== 'sqlite' && !dbDetailForm.database.trim()) {
+    if (!isFile && dbDetailForm.type !== 'sqlite' && dbDetailForm.type !== 'databricks' && !dbDetailForm.database.trim()) {
       dbStatus = 'Error: Database name is required'
       return
     }
@@ -455,6 +472,17 @@
       dbStatus = 'Error: ' + e.toString()
     }
   }
+
+  async function handleArchiveSource(connection) {
+    const archiving = !connection.archived
+    try {
+      await ArchiveDataSource(connection.id, archiving)
+      dbStatus = archiving ? 'Connection archived' : 'Connection restored'
+      onUpdate()
+    } catch (e) {
+      dbStatus = 'Error: ' + e.toString()
+    }
+  }
 </script>
 
 <div class="settings-section">
@@ -489,6 +517,7 @@
                   <option value="sqlserver">SQL Server</option>
                   <option value="snowflake">Snowflake (WIP)</option>
                   <option value="bigquery">BigQuery (WIP)</option>
+                  <option value="databricks">Databricks SQL Warehouse (WIP)</option>
                   <option disabled>─────────────</option>
                   <option value="csv_file">CSV File</option>
                   <option value="excel_file">Excel File</option>
@@ -499,7 +528,10 @@
               {#if dbDetailForm.type === 'csv_file' || dbDetailForm.type === 'excel_file'}
               <div class="form-group">
                 <label for="ds-file">File <span class="required">*</span></label>
-                <input type="text" id="ds-file" bind:value={dbDetailForm.filePath} placeholder="/path/to/file.csv" />
+                <div style="display:flex; gap:8px; align-items:center;">
+                  <input type="text" id="ds-file" bind:value={dbDetailForm.filePath} placeholder="/path/to/file.csv" style="flex:1;" />
+                  <button type="button" class="btn btn-secondary" onclick={browseDataFile}>Browse…</button>
+                </div>
               </div>
               {:else if dbDetailForm.type === 'google_sheets'}
               <div class="form-group">
@@ -537,12 +569,13 @@
                 <input type="text" id="ds-host" bind:value={dbDetailForm.host} placeholder="localhost" />
               </div>
               {/if}
-              {#if dbDetailForm.type !== 'bigquery' && dbDetailForm.type !== 'sqlite' && dbDetailForm.type !== 'google_sheets'}
+              {#if dbDetailForm.type !== 'bigquery' && dbDetailForm.type !== 'sqlite' && dbDetailForm.type !== 'google_sheets' && dbDetailForm.type !== 'databricks'}
               <div class="form-group">
                 <label for="ds-port">Port {#if isDBFieldRequired(dbDetailForm.type, 'port')}<span class="required">*</span>{/if}</label>
                 <input type="number" id="ds-port" bind:value={dbDetailForm.port} />
               </div>
               {/if}
+              {#if dbDetailForm.type !== 'databricks'}
               <div class="form-group">
                 <label for="ds-database">Database {#if isDBFieldRequired(dbDetailForm.type, 'database')}<span class="required">*</span>{/if}</label>
                 {#if dbDetailForm.type === 'google_sheets'}
@@ -555,7 +588,8 @@
                   <input type="text" id="ds-database" bind:value={dbDetailForm.database} placeholder="e.g. classicmodels" />
                 {/if}
               </div>
-              {#if dbDetailForm.type !== 'bigquery' && dbDetailForm.type !== 'sqlite' && dbDetailForm.type !== 'google_sheets'}
+              {/if}
+              {#if dbDetailForm.type !== 'bigquery' && dbDetailForm.type !== 'sqlite' && dbDetailForm.type !== 'google_sheets' && dbDetailForm.type !== 'databricks'}
               <div class="form-group">
                 <label for="ds-username">Username {#if isDBFieldRequired(dbDetailForm.type, 'username')}<span class="required">*</span>{/if}</label>
                 <input type="text" id="ds-username" bind:value={dbDetailForm.username} placeholder="e.g. root" />
@@ -621,6 +655,25 @@
                   <input type="text" id="ds-sf-schema" value={sfExtra.schema_name || ''} placeholder="PUBLIC" oninput={(e) => { sfExtra.schema_name = e.target.value; dbDetailForm.extra = JSON.stringify(sfExtra) }} />
                 </div>
               {/if}
+              {#if dbDetailForm.type === 'databricks'}
+                {@const dbxExtra = (() => { try { return JSON.parse(dbDetailForm.extra || '{}') } catch(e) { return {} } })()}
+                <div class="form-group">
+                  <label for="ds-dbx-token">Personal Access Token <span class="required">*</span></label>
+                  <input type="password" id="ds-dbx-token" bind:value={dbDetailForm.password} placeholder={isNewConnection ? 'dapi…' : '(leave blank to keep current)'} />
+                </div>
+                <div class="form-group">
+                  <label for="ds-dbx-http-path">HTTP Path <span class="required">*</span></label>
+                  <input type="text" id="ds-dbx-http-path" value={dbxExtra.http_path || ''} placeholder="/sql/1.0/warehouses/abc123" oninput={(e) => { dbxExtra.http_path = e.target.value; dbDetailForm.extra = JSON.stringify(dbxExtra) }} />
+                </div>
+                <div class="form-group">
+                  <label for="ds-dbx-catalog">Catalog</label>
+                  <input type="text" id="ds-dbx-catalog" value={dbxExtra.catalog || ''} placeholder="main" oninput={(e) => { dbxExtra.catalog = e.target.value; dbDetailForm.extra = JSON.stringify(dbxExtra) }} />
+                </div>
+                <div class="form-group">
+                  <label for="ds-dbx-schema">Schema</label>
+                  <input type="text" id="ds-dbx-schema" value={dbxExtra.schema || ''} placeholder="default" oninput={(e) => { dbxExtra.schema = e.target.value; dbDetailForm.extra = JSON.stringify(dbxExtra) }} />
+                </div>
+              {/if}
               {#if dbDetailForm.type === 'bigquery'}
                 {@const bqExtra = (() => { try { return JSON.parse(dbDetailForm.extra || '{}') } catch(e) { return {} } })()}
                 <div class="form-group">
@@ -636,36 +689,6 @@
                   <textarea id="ds-bq-sa-key" value={bqExtra.service_account_key || ''} placeholder="Paste service account JSON key" rows="4" oninput={(e) => { bqExtra.service_account_key = e.target.value; dbDetailForm.extra = JSON.stringify(bqExtra) }}></textarea>
                 </div>
               {/if}
-            </div>
-          </div>
-
-          <!-- System Prompt Section -->
-          <div class="db-section">
-            <h4>Custom System Prompt</h4>
-            <div class="form-group">
-              <label for="ds-system-prompt">Override Default System Prompt</label>
-              <textarea
-                id="ds-system-prompt"
-                bind:value={dbDetailConfig.system_prompt}
-                placeholder="Enter a custom system prompt for this data source. Leave empty to use the default."
-                rows="6"
-              ></textarea>
-              <p class="hint">This prompt will be injected into the discussion engine's system message when this data source is selected.</p>
-            </div>
-          </div>
-
-          <!-- Business Rules Section -->
-          <div class="db-section">
-            <h4>Business Rules</h4>
-            <div class="form-group">
-              <label for="ds-rules">Rules (one per line)</label>
-              <textarea
-                id="ds-rules"
-                bind:value={tempBusinessRules}
-                placeholder="e.g., Always include WHERE clause&#10;Never expose customer SSN&#10;Use ISO date format"
-                rows="4"
-              ></textarea>
-              <p class="hint">Each line becomes a business rule injected into the system prompt.</p>
             </div>
           </div>
 
@@ -733,6 +756,36 @@
                 </label>
                 <p class="hint">Always use on-demand list_tables/describe_table tools for schema discovery instead of sending the full schema in every prompt. Recommended for local/small models and large schemas.</p>
               </div>
+            </div>
+          </div>
+
+          <!-- System Prompt Section -->
+          <div class="db-section">
+            <h4>Custom System Prompt</h4>
+            <div class="form-group">
+              <label for="ds-system-prompt">Override Default System Prompt</label>
+              <textarea
+                id="ds-system-prompt"
+                bind:value={dbDetailConfig.system_prompt}
+                placeholder="Enter a custom system prompt for this data source. Leave empty to use the default."
+                rows="6"
+              ></textarea>
+              <p class="hint">This prompt will be injected into the discussion engine's system message when this data source is selected.</p>
+            </div>
+          </div>
+
+          <!-- Business Rules Section -->
+          <div class="db-section">
+            <h4>Business Rules</h4>
+            <div class="form-group">
+              <label for="ds-rules">Rules (one per line)</label>
+              <textarea
+                id="ds-rules"
+                bind:value={tempBusinessRules}
+                placeholder="e.g., Always include WHERE clause&#10;Never expose customer SSN&#10;Use ISO date format"
+                rows="4"
+              ></textarea>
+              <p class="hint">Each line becomes a business rule injected into the system prompt.</p>
             </div>
           </div>
 
@@ -832,6 +885,10 @@
       <div class="safety-hint">The models you configure will have access to the databases you configure.</div>
 
       <div class="settings-header-row">
+        <label class="archived-toggle">
+          <input type="checkbox" bind:checked={showArchived} />
+          Show archived
+        </label>
         <button class="btn btn-primary" onclick={openNewConnection}>+ Add Connection</button>
       </div>
 
@@ -843,11 +900,11 @@
 
       <div class="providers-list">
         <h4>Configured Connections</h4>
-        {#if dataSources.length === 0}
+        {#if visibleDataSources.length === 0}
           <p class="empty-hint">No data sources configured</p>
         {:else}
-          {#each dataSources as connection}
-            <div class="data-source-item">
+          {#each visibleDataSources as connection}
+            <div class="data-source-item" class:archived={connection.archived}>
               <div class="data-source-left">
                 <div class="data-source-info">
                   <span class="data-source-name">{connection.name}</span>
@@ -875,13 +932,20 @@
                   {#if connection.exploration_allowed}
                     <span class="badge exploration">Exploration</span>
                   {/if}
+                  {#if connection.archived}
+                    <span class="badge archived">Archived</span>
+                  {/if}
                 </div>
               </div>
               <div class="data-source-actions">
-                <button class="btn btn-small" onclick={() => handleSetDefaultDataSource(connection.id)}>Set as Default</button>
+                {#if !connection.archived}
+                  <button class="btn btn-small" onclick={() => handleSetDefaultDataSource(connection.id)}>Set as Default</button>
+                {/if}
                 <button class="btn btn-small" onclick={() => openSourceDetail(connection)}>Edit</button>
-                <button class="btn btn-small" onclick={() => handleTestSource(connection.id)}>Test</button>
-                <button class="btn btn-small" onclick={() => handleViewSchema(connection.id)}>Schema</button>
+                {#if !connection.archived}
+                  <button class="btn btn-small" onclick={() => handleTestSource(connection.id)}>Test</button>
+                {/if}
+                <button class="btn btn-small" onclick={() => handleArchiveSource(connection)}>{connection.archived ? 'Unarchive' : 'Archive'}</button>
                 <button class="btn btn-small btn-danger" onclick={() => handleDeleteSource(connection.id)}>Delete</button>
               </div>
             </div>

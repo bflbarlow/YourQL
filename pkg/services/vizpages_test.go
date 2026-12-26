@@ -229,11 +229,11 @@ func TestBuildVizPageBundleDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := BuildVizPageBundle(vp.ID, false, false)
+	a, err := BuildVizPageBundle(vp.ID, false, false, false)
 	if err != nil {
 		t.Fatalf("bundle: %v", err)
 	}
-	b, err := BuildVizPageBundle(vp.ID, false, false)
+	b, err := BuildVizPageBundle(vp.ID, false, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,11 +288,11 @@ func TestBuildVizPageBundleDocumentMember(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	withData, err := BuildVizPageBundle(vp.ID, true, false)
+	withData, err := BuildVizPageBundle(vp.ID, true, false, false)
 	if err != nil {
 		t.Fatalf("bundle(includeData=true): %v", err)
 	}
-	noData, err := BuildVizPageBundle(vp.ID, false, false)
+	noData, err := BuildVizPageBundle(vp.ID, false, false, false)
 	if err != nil {
 		t.Fatalf("bundle(includeData=false): %v", err)
 	}
@@ -346,7 +346,7 @@ func TestBuildVizPageBundleNoRunOmitsDocument(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := BuildVizPageBundle(vp.ID, true, false) // includeData=true, but no run yet
+	data, err := BuildVizPageBundle(vp.ID, true, false, false) // includeData=true, but no run yet
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func TestBuildVizPageBundleStaleRunOmitted(t *testing.T) {
 	if _, err := models.DB.Exec(`UPDATE viz_pages SET bundle_hash = ? WHERE id = ?`, "sha256:stale-after-edit", vp.ID); err != nil {
 		t.Fatal(err)
 	}
-	data, err := BuildVizPageBundle(vp.ID, true, false)
+	data, err := BuildVizPageBundle(vp.ID, true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,12 +1,13 @@
 <script>
   // Viz Page settings — the "settings" half of the list/chat experience. Edits
   // are persisted through UpdateVizPageSettings; tags are managed separately.
-  import { Trash2 } from 'lucide-svelte'
+  import { Copy, Trash2 } from 'lucide-svelte'
   import Modal from '../ui/Modal.svelte'
   import ConfirmDialog from '../ui/ConfirmDialog.svelte'
   import {
     UpdateVizPageSettings, SetVizPageStatus, DeleteVizPage,
     AddTagToVizPage, RemoveTagFromVizPage, GetTagsForVizPage, ListAllTags,
+    DuplicateVizPage,
   } from '../../../wailsjs/go/main/App.js'
 
   let {
@@ -14,7 +15,8 @@
     dataSources = [],
     llmProviders = [],
     open = false,
-    onclose = () => {},   // onclose(changed:boolean, deleted?:boolean)
+    onclose = () => {},      // onclose(changed:boolean, duplicated?)
+    ondeleted = () => {},    // fired after a successful delete
   } = $props()
 
   let form = $state({
@@ -128,11 +130,21 @@
     await save()
     onclose(true)
   }
+  // Copy this dashboard: the original is kept exactly as it is and the copy is
+  // handed back so the host can open it and work on the new idea.
+  async function duplicate() {
+    try {
+      const dup = await DuplicateVizPage(page.id)
+      onclose(false, dup)
+    } catch (e) { error = String(e) }
+  }
+
   async function doDelete() {
     try {
       await DeleteVizPage(page.id)
       deleteConfirmOpen = false
-      onclose(true, true)
+      ondeleted(page.id)
+      onclose(true)
     } catch (e) { error = String(e) }
   }
 </script>
@@ -158,7 +170,7 @@
         <label class="field-label" for="vp-source">Data source</label>
         <select id="vp-source" bind:value={form.data_source_id} onchange={save}>
           {#each dataSources as ds}
-            <option value={ds.id}>{ds.name}</option>
+            <option value={ds.id}>{ds.name}{ds.archived ? ' (archived)' : ''}</option>
           {/each}
         </select>
       </section>
@@ -168,7 +180,7 @@
         <select id="vp-provider" bind:value={form.llm_provider_id} onchange={save}>
           <option value={null}>(default)</option>
           {#each llmProviders as p}
-            <option value={p.id}>{p.name}</option>
+            <option value={p.id}>{p.name}{p.archived ? ' (archived)' : ''}</option>
           {/each}
         </select>
       </section>
@@ -219,6 +231,7 @@
       <hr />
 
       <section class="actions">
+        <button class="action-btn" onclick={duplicate} title="Duplicate — keep this dashboard and edit the copy" type="button"><Copy size={14} /> Duplicate</button>
         {#if form.status === 'archived'}
           <button class="action-btn success-ghost" onclick={restore} type="button">Restore</button>
         {:else}

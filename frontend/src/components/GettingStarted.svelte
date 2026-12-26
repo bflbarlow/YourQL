@@ -62,7 +62,11 @@
   <header class="gs-top">
     <div class="gs-brand">Your<span>QL</span></div>
     <div class="gs-titles">
-      <h1>Ask your database anything</h1>
+      <div class="gs-title-row">
+        <h1>Ask your database anything</h1>
+        <span class="gs-pill">Alpha release</span>
+      </div>
+      <p class="gs-note">Thanks for trying the alpha — we'd love your feedback.</p>
     </div>
   </header>
 
@@ -117,10 +121,35 @@
   }
   .gs-brand span { color: var(--color-accent); }
   .gs-titles { flex: 1; min-width: 0; }
+  .gs-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-lg, 0.625rem);
+    flex-wrap: wrap;
+  }
   .gs-titles h1 {
     margin: 0;
     font-size: var(--text-title, 1.25rem);
     font-weight: 600;
+  }
+  /* Alpha release pill — the same treatment as AccountView's "Coming Soon"
+     (accent ink on accent-light, contrast-guarded in both themes). */
+  .gs-pill {
+    display: inline-block;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--color-accent);
+    background: var(--color-accent-light, rgba(2, 136, 209, 0.1));
+    border-radius: 999px;
+    padding: 3px 10px;
+    white-space: nowrap;
+  }
+  .gs-note {
+    margin: 0.4rem 0 0;
+    font-size: var(--text-body, 0.95rem);
+    color: var(--text-secondary);
   }
   .gs-body {
     flex: 1;

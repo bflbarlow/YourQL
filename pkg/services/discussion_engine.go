@@ -155,7 +155,7 @@ func ProcessUserMessageWithContext(ctx context.Context, conversationID uint, use
 		agentCfg = &models.AgentLoopConfig{}
 	}
 	toolMessages := buildToolLlmMessages(userMessage, history, schema, dbConnection, conversation.VizEnabled, skillsContent)
-	tools := buildTools(agentCfg, conversation.VizEnabled, schema, dbConnection)
+	tools := buildTools(agentCfg, conversation.VizEnabled, schema, dbConnection, skillsContent)
 	log.Printf("[DiscussionEngine] Message count for LLM: %d", len(toolMessages))
 
 	// Step 11: Create the LLM client.
@@ -218,6 +218,22 @@ func ProcessUserMessageWithContext(ctx context.Context, conversationID uint, use
 		StreamingEnabled:            conversation.StreamingEnabled,
 		SummarizationTimeoutSeconds: GetTimeoutSetting("summarization_timeout_seconds", 300),
 		AgentConfig:                 agentCfg,
+	}
+
+	// Reasoning-starvation recovery: hand the loop a way to rebuild this
+	// provider's client with hidden reasoning disabled, so a round that spent
+	// its whole output budget thinking can be retried instead of being shown to
+	// the user as a truncated reply. The provider is copied, never mutated.
+	loopConfig.RetryWithoutReasoning = func() (engine.LLMClient, bool) {
+		cp := *llmProvider
+		off := "none"
+		cp.ReasoningEffort = &off
+		retryClient, rerr := NewLLMClient(&cp)
+		if rerr != nil {
+			log.Printf("[DiscussionEngine] Failed to build reasoning-disabled retry client: %v", rerr)
+			return nil, false
+		}
+		return retryClient, true
 	}
 
 	output, loopErr := loop.Run(ctx, loopInput, loopConfig)

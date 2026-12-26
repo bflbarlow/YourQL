@@ -17,6 +17,11 @@
     streaming_enabled: false
   })
 
+  // Archived configurations are hidden from the pickers — except the one
+  // already chosen, so an existing (now archived) default still displays.
+  let providerOptions = $derived(llmProviders.filter(p => !p.archived || p.id === defaultsForm.llm_provider_id))
+  let sourceOptions = $derived(dataSources.filter(d => !d.archived || d.id === defaultsForm.data_source_id))
+
   loadDefaults()
 
   async function loadDefaults() {
@@ -74,8 +79,8 @@
       <label for="defaults-llm">Default LLM Provider</label>
       <select id="defaults-llm" bind:value={defaultsForm.llm_provider_id} onchange={saveDefaults}>
         <option value={null}>None (ask each time)</option>
-        {#each llmProviders as p}
-          <option value={p.id}>{p.name}</option>
+        {#each providerOptions as p}
+          <option value={p.id}>{p.name}{p.archived ? ' (archived)' : ''}</option>
         {/each}
       </select>
     </div>
@@ -83,8 +88,8 @@
       <label for="defaults-ds">Default Data Source</label>
       <select id="defaults-ds" bind:value={defaultsForm.data_source_id} onchange={saveDefaults}>
         <option value={null}>None (ask each time)</option>
-        {#each dataSources as ds}
-          <option value={ds.id}>{ds.name}</option>
+        {#each sourceOptions as ds}
+          <option value={ds.id}>{ds.name}{ds.archived ? ' (archived)' : ''}</option>
         {/each}
       </select>
     </div>

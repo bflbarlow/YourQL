@@ -75,11 +75,11 @@ func GetLLMProviderByID(id uint) (*models.LLMProvider, error) {
 	var maxTokensNull, modelMaxTokensNull, contextWindowNull sql.NullInt64
 	var configNull []byte
 	err := models.DB.QueryRow(
-		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, max_tokens, model_max_tokens, context_window, config, reasoning_effort, created_at, updated_at FROM llm_providers WHERE id = ? LIMIT 1",
+		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, archived, max_tokens, model_max_tokens, context_window, config, reasoning_effort, created_at, updated_at FROM llm_providers WHERE id = ? LIMIT 1",
 		id,
 	).Scan(
 		&p.ID, &p.Name, &p.Provider, &modelNull, &baseURLNull, &apiKeyNull,
-		&p.IsDefault, &p.IsActive, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
+		&p.IsDefault, &p.IsActive, &p.Archived, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, errors.New("LLM provider not found")
@@ -121,7 +121,7 @@ func GetLLMProviderByID(id uint) (*models.LLMProvider, error) {
 
 func ListLLMProvidersByWorkspace() ([]*models.LLMProvider, error) {
 	rows, err := models.DB.Query(
-		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, max_tokens, model_max_tokens, context_window, config, reasoning_effort, created_at, updated_at FROM llm_providers ORDER BY is_default DESC, created_at DESC",
+		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, archived, max_tokens, model_max_tokens, context_window, config, reasoning_effort, created_at, updated_at FROM llm_providers ORDER BY is_default DESC, created_at DESC",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list LLM providers: %w", err)
@@ -136,7 +136,7 @@ func ListLLMProvidersByWorkspace() ([]*models.LLMProvider, error) {
 		var configNull []byte
 		err := rows.Scan(
 			&p.ID, &p.Name, &p.Provider, &modelNull, &baseURLNull, &apiKeyNull,
-			&p.IsDefault, &p.IsActive, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
+			&p.IsDefault, &p.IsActive, &p.Archived, &maxTokensNull, &modelMaxTokensNull, &contextWindowNull, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
 		)
 		if err != nil {
 			continue
@@ -264,17 +264,46 @@ func DeleteLLMProvider(id uint) error {
 	return nil
 }
 
+// SetLLMProviderArchived hides (or restores) a model configuration from the
+// Settings list and from new-selection dropdowns without deleting it. Archived
+// providers keep resolving for existing conversations, so archiving never
+// breaks a running discussion.
+//
+// The current default cannot be archived — mirroring DeleteLLMProvider, which
+// also refuses the default — so the app never ends up with a default that is
+// hidden from the UI. Set another provider as the default first.
+func SetLLMProviderArchived(id uint, archived bool) error {
+	p, err := GetLLMProviderByID(id)
+	if err != nil {
+		return err
+	}
+	if archived && p.IsDefault {
+		return errors.New("cannot archive the default LLM provider; set another as default first")
+	}
+	_, err = models.DB.Exec(
+		"UPDATE llm_providers SET archived = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+		archived, id,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update LLM provider archive state: %w", err)
+	}
+	return nil
+}
+
 func SetDefaultLLMProvider(providerID uint) error {
-	var exists bool
+	var archived bool
 	err := models.DB.QueryRow(
-		"SELECT EXISTS(SELECT 1 FROM llm_providers WHERE id = ?)",
+		"SELECT archived FROM llm_providers WHERE id = ?",
 		providerID,
-	).Scan(&exists)
+	).Scan(&archived)
+	if err == sql.ErrNoRows {
+		return errors.New("provider not found")
+	}
 	if err != nil {
 		return fmt.Errorf("failed to verify provider: %w", err)
 	}
-	if !exists {
-		return errors.New("provider not found")
+	if archived {
+		return errors.New("cannot set an archived provider as default; unarchive it first")
 	}
 
 	_, err = models.DB.Exec("UPDATE llm_providers SET is_default = 0")
@@ -295,10 +324,10 @@ func GetDefaultLLMProvider() (*models.LLMProvider, error) {
 	var modelNull, baseURLNull, apiKeyNull, reasoningEffortNull sql.NullString
 	var configNull []byte
 	err := models.DB.QueryRow(
-		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, config, reasoning_effort, created_at, updated_at FROM llm_providers WHERE is_default = 1 LIMIT 1",
+		"SELECT id, name, provider, model, base_url, api_key, is_default, is_active, archived, config, reasoning_effort, created_at, updated_at FROM llm_providers WHERE is_default = 1 LIMIT 1",
 	).Scan(
 		&p.ID, &p.Name, &p.Provider, &modelNull, &baseURLNull, &apiKeyNull,
-		&p.IsDefault, &p.IsActive, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
+		&p.IsDefault, &p.IsActive, &p.Archived, &configNull, &reasoningEffortNull, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil

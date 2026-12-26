@@ -58,12 +58,12 @@ func GetDataSourceByID(id uint) (*models.DataSource, error) {
 	var configNull, extraNull, filePathNull, fileTypeNull, authConfigNull []byte
 	var portNull sql.NullInt64
 	err := models.DB.QueryRow(
-		"SELECT id, name, type, host, port, database_name, username, password, ssl_mode, is_default, is_active, config, extra, file_path, file_type, auth_config, created_at, updated_at FROM data_sources WHERE id = ? LIMIT 1",
+		"SELECT id, name, type, host, port, database_name, username, password, ssl_mode, is_default, is_active, archived, config, extra, file_path, file_type, auth_config, created_at, updated_at FROM data_sources WHERE id = ? LIMIT 1",
 		id,
 	).Scan(
 		&c.ID, &c.Name, &c.Type, &hostNull, &portNull,
 		&databaseNull, &usernameNull, &passwordNull, &sslModeNull,
-		&c.IsDefault, &c.IsActive, &configNull, &extraNull, &filePathNull, &fileTypeNull, &authConfigNull, &c.CreatedAt, &c.UpdatedAt,
+		&c.IsDefault, &c.IsActive, &c.Archived, &configNull, &extraNull, &filePathNull, &fileTypeNull, &authConfigNull, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, errors.New("database connection not found")
@@ -123,7 +123,7 @@ func GetDataSourceByID(id uint) (*models.DataSource, error) {
 
 func ListDataSourcesByWorkspace() ([]*models.DataSource, error) {
 	rows, err := models.DB.Query(
-		"SELECT id, name, type, host, port, database_name, username, password, ssl_mode, is_default, is_active, config, extra, file_path, file_type, created_at, updated_at FROM data_sources ORDER BY is_default DESC, created_at DESC",
+		"SELECT id, name, type, host, port, database_name, username, password, ssl_mode, is_default, is_active, archived, config, extra, file_path, file_type, created_at, updated_at FROM data_sources ORDER BY is_default DESC, created_at DESC",
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list database connections: %w", err)
@@ -139,7 +139,7 @@ func ListDataSourcesByWorkspace() ([]*models.DataSource, error) {
 		err := rows.Scan(
 			&c.ID, &c.Name, &c.Type, &hostNull, &portNull,
 			&databaseNull, &usernameNull, &passwordNull, &sslModeNull,
-			&c.IsDefault, &c.IsActive, &configNull, &extraNull, &filePathNull, &fileTypeNull, &c.CreatedAt, &c.UpdatedAt,
+			&c.IsDefault, &c.IsActive, &c.Archived, &configNull, &extraNull, &filePathNull, &fileTypeNull, &c.CreatedAt, &c.UpdatedAt,
 		)
 		if err != nil {
 			continue
@@ -290,17 +290,47 @@ func DeleteDataSource(id uint) error {
 	return nil
 }
 
+// SetDataSourceArchived hides (or restores) a data source from the Settings
+// lists and from new-selection dropdowns without deleting it. Archived data
+// sources keep resolving for existing conversations and for the HDVB connection
+// catalog, so archiving never breaks a running discussion or a published
+// dashboard.
+//
+// The current default cannot be archived — mirroring DeleteDataSource, which
+// also refuses the default — so the app never ends up with a default that is
+// hidden from the UI. Set another data source as the default first.
+func SetDataSourceArchived(id uint, archived bool) error {
+	c, err := GetDataSourceByID(id)
+	if err != nil {
+		return err
+	}
+	if archived && c.IsDefault {
+		return errors.New("cannot archive the default data source; set another as default first")
+	}
+	_, err = models.DB.Exec(
+		"UPDATE data_sources SET archived = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+		archived, id,
+	)
+	if err != nil {
+		return fmt.Errorf("failed to update data source archive state: %w", err)
+	}
+	return nil
+}
+
 func SetDefaultDataSource(connectionID uint) error {
-	var exists bool
+	var archived bool
 	err := models.DB.QueryRow(
-		"SELECT EXISTS(SELECT 1 FROM data_sources WHERE id = ?)",
+		"SELECT archived FROM data_sources WHERE id = ?",
 		connectionID,
-	).Scan(&exists)
+	).Scan(&archived)
+	if err == sql.ErrNoRows {
+		return errors.New("connection not found")
+	}
 	if err != nil {
 		return fmt.Errorf("failed to verify connection: %w", err)
 	}
-	if !exists {
-		return errors.New("connection not found")
+	if archived {
+		return errors.New("cannot set an archived data source as default; unarchive it first")
 	}
 
 	_, err = models.DB.Exec("UPDATE data_sources SET is_default = 0")
@@ -322,11 +352,11 @@ func GetDefaultDataSource() (*models.DataSource, error) {
 	var configNull, extraNull, filePathNull, fileTypeNull []byte
 	var portNull sql.NullInt64
 	err := models.DB.QueryRow(
-		"SELECT id, name, type, host, port, database_name, username, password, ssl_mode, is_default, is_active, config, extra, file_path, file_type, created_at, updated_at FROM data_sources WHERE is_default = 1 LIMIT 1",
+		"SELECT id, name, type, host, port, database_name, username, password, ssl_mode, is_default, is_active, archived, config, extra, file_path, file_type, created_at, updated_at FROM data_sources WHERE is_default = 1 LIMIT 1",
 	).Scan(
 		&c.ID, &c.Name, &c.Type, &hostNull, &portNull,
 		&databaseNull, &usernameNull, &passwordNull, &sslModeNull,
-		&c.IsDefault, &c.IsActive, &configNull, &extraNull, &filePathNull, &fileTypeNull, &c.CreatedAt, &c.UpdatedAt,
+		&c.IsDefault, &c.IsActive, &c.Archived, &configNull, &extraNull, &filePathNull, &fileTypeNull, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
 		return nil, nil

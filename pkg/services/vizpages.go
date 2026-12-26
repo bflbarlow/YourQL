@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -232,6 +233,130 @@ func UpdateVizPage(id int64, input VizPageInput) (*models.VizPage, error) {
 		return nil, err
 	}
 	return GetVizPage(id)
+}
+
+// DuplicateVizPage creates an independent copy of a dashboard: a new row with
+// the same artifacts (YAML/SQL/HTML/manifest), the same data-source and model
+// bindings, the same tags, and the same parameters. It is the "preserve and
+// branch" operation — keep the working dashboard untouched and iterate on the
+// copy.
+//
+// The copy starts as a clean, *unpinned* active dashboard at version 1 with a
+// fresh chat thread: only the artifact bundle is carried over, never the
+// authoring conversation, which belongs to the original. To make the copy
+// render immediately, the most recent successful run is cloned too — but only
+// when its bundle hash still matches the page (a stale payload would be
+// rejected by GetVizPageDocument anyway).
+func DuplicateVizPage(id int64) (*models.VizPage, error) {
+	src, err := GetVizPage(id)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := models.DB.Exec(
+		`INSERT INTO viz_pages
+		 (name, description, prompt, data_source_id, yaml_text, sql_text, html_text, manifest_json, bundle_hash,
+		  query_count, library_ids, llm_provider_id, refresh_mode, refresh_interval_seconds)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		uniqueCopyName(src.Name), src.Description, src.Prompt, src.DataSourceID,
+		src.YAMLText, src.SQLText, src.HTMLText, src.ManifestJSON, src.BundleHash,
+		src.QueryCount, src.LibraryIDs, src.LLMProviderID, src.RefreshMode, src.RefreshIntervalSeconds,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to duplicate viz page: %w", err)
+	}
+	newID, _ := res.LastInsertId()
+
+	// Anything that fails from here leaves a half-built copy, so remove it
+	// rather than returning a partially-populated dashboard. (The child deletes
+	// are explicit because FK enforcement depends on the connection pragma.)
+	cleanup := func() {
+		_, _ = models.DB.Exec("DELETE FROM viz_page_parameters WHERE viz_page_id = ?", newID)
+		_, _ = models.DB.Exec("DELETE FROM viz_page_tags WHERE viz_page_id = ?", newID)
+		_, _ = models.DB.Exec("DELETE FROM viz_page_runs WHERE viz_page_id = ?", newID)
+		_, _ = models.DB.Exec("DELETE FROM viz_pages WHERE id = ?", newID)
+	}
+
+	// Parameters are derived from the manifest; rebuild the index for the copy
+	// from the copied manifest rather than trusting the source's index rows.
+	var m vizpages.Manifest
+	if err := json.Unmarshal([]byte(src.ManifestJSON), &m); err == nil {
+		if err := rewriteVizPageParameters(newID, &m); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
+	if err := SetVizPageTags(newID, src.Tags); err != nil {
+		cleanup()
+		return nil, err
+	}
+
+	cloneLastSuccessfulRun(newID, id, src.BundleHash)
+
+	return GetVizPage(newID)
+}
+
+// copySuffixRE matches the " (copy)" / " (copy 2)" suffix added by
+// DuplicateVizPage, so duplicating a copy names it after the original root
+// instead of producing "X (copy) (copy)".
+var copySuffixRE = regexp.MustCompile(` \(copy(?: \d+)?\)$`)
+
+// uniqueCopyName derives a free "<name> (copy)" / "<name> (copy N)" for a
+// duplicated dashboard.
+func uniqueCopyName(name string) string {
+	root := strings.TrimSpace(copySuffixRE.ReplaceAllString(strings.TrimSpace(name), ""))
+	if root == "" {
+		root = "Dashboard"
+	}
+	candidate := root + " (copy)"
+	for n := 2; vizPageNameExists(candidate); n++ {
+		candidate = fmt.Sprintf("%s (copy %d)", root, n)
+	}
+	return candidate
+}
+
+func vizPageNameExists(name string) bool {
+	var n int
+	if err := models.DB.QueryRow(
+		"SELECT COUNT(*) FROM viz_pages WHERE name = ? AND status != 'deleted'", name).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
+}
+
+// cloneLastSuccessfulRun copies a page's most recent successful run (including
+// its payload) onto a duplicate so the copy renders without a re-run, and
+// mirrors the last-run metadata. It is a no-op when the page has no successful
+// run, or when that run's bundle hash no longer matches (a stale result the
+// document assembler would refuse anyway).
+func cloneLastSuccessfulRun(dstID, srcID int64, bundleHash string) {
+	if bundleHash == "" {
+		return
+	}
+	var runID int64
+	if err := models.DB.QueryRow(
+		`SELECT id FROM viz_page_runs
+		 WHERE viz_page_id = ? AND status = 'success' AND result_json IS NOT NULL AND bundle_hash = ?
+		 ORDER BY created_at DESC, id DESC LIMIT 1`, srcID, bundleHash).Scan(&runID); err != nil {
+		return // no matching successful run — the copy simply starts unrun
+	}
+	res, err := models.DB.Exec(
+		`INSERT INTO viz_page_runs
+		 (viz_page_id, trigger, status, bundle_hash, sql_text, parameter_values_json, result_json, result_meta_json,
+		  row_count, duration_ms, error_message, started_at, finished_at)
+		 SELECT ?, 'builder', status, bundle_hash, sql_text, parameter_values_json, result_json, result_meta_json,
+		  row_count, duration_ms, error_message, started_at, finished_at
+		 FROM viz_page_runs WHERE id = ?`, dstID, runID)
+	if err != nil {
+		return
+	}
+	newRunID, _ := res.LastInsertId()
+	_, _ = models.DB.Exec(
+		`UPDATE viz_pages SET last_run_id = ?, last_run_at = CURRENT_TIMESTAMP, last_run_status = 'success',
+		 last_run_error = NULL,
+		 last_run_duration_ms = (SELECT duration_ms FROM viz_page_runs WHERE id = ?),
+		 last_row_count = (SELECT row_count FROM viz_page_runs WHERE id = ?)
+		 WHERE id = ?`, newRunID, newRunID, newRunID, dstID)
 }
 
 func rewriteVizPageParameters(vizPageID int64, m *vizpages.Manifest) error {
@@ -490,7 +615,19 @@ func PreviewVizPage(dataSourceID int64, yamlText, sqlText, htmlText string, para
 	return runVizPageBundleContext(context.Background(), bundle, conn, 0, params, "builder", theme)
 }
 
+// runVizPageBundleContext loads the page's authored assets and runs the bundle.
 func runVizPageBundleContext(ctx context.Context, bundle *vizpages.Bundle, conn *models.DataSource, pageID int64, params map[string]string, trigger, theme string) (*VizPageRefreshResult, error) {
+	userAssets, err := LoadVizPageUserAssets(pageID)
+	if err != nil {
+		return nil, err
+	}
+	return runVizPageBundleWithAssets(ctx, bundle, conn, pageID, params, trigger, theme, userAssets)
+}
+
+// runVizPageBundleWithAssets is runVizPageBundleContext with the assets supplied
+// by the caller — the builder preview has no saved page, so it passes the assets
+// it loaded for the page being edited.
+func runVizPageBundleWithAssets(ctx context.Context, bundle *vizpages.Bundle, conn *models.DataSource, pageID int64, params map[string]string, trigger, theme string, userAssets []vizpages.UserAsset) (*VizPageRefreshResult, error) {
 	if theme == "" {
 		theme = "light"
 	}
@@ -506,15 +643,23 @@ func runVizPageBundleContext(ctx context.Context, bundle *vizpages.Bundle, conn 
 		Now:         time.Now,
 	}
 	nonce := newNonce()
+	// Auto-emit the sanitized datasource descriptor (§4.7) for the bound source,
+	// identically to the exporter, so the run-time hdvb_hash matches the export.
+	var descriptors []vizpages.DataSourceSpec
+	if conn != nil {
+		descriptors = vizPageDataSourceDescriptors(bundle.Manifest, conn, connectionKey(conn.Name), false)
+	}
 	opts := vizpages.RunOptions{
-		PageID:     pageID,
-		Trigger:    trigger,
-		Params:     params,
-		Theme:      theme,
-		Nonce:      nonce,
-		Style:      vizPagePlaceholderStyle(conn.Type),
-		Connection: connectionKey(conn.Name),
-		Dialect:    vizpages.DialectForDataSource(conn.Type),
+		PageID:      pageID,
+		Trigger:     trigger,
+		Params:      params,
+		Theme:       theme,
+		Nonce:       nonce,
+		Style:       vizPagePlaceholderStyle(conn.Type),
+		Connection:  connectionKey(conn.Name),
+		Dialect:     vizpages.DialectForDataSource(conn.Type),
+		UserAssets:  userAssets,
+		Datasources: descriptors,
 	}
 	res, err := runner.Run(ctx, bundle, opts, vizPageValidateOptions())
 	if err != nil {
@@ -594,11 +739,16 @@ func GetVizPageDocument(id int64, theme string) (*VizPageRefreshResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	userAssets, err := LoadVizPageUserAssets(id)
+	if err != nil {
+		return nil, err
+	}
 	nonce := newNonce()
 	doc, err := vizpages.Assemble(bundle, payload, assets, vizpages.AssembleOptions{
-		Nonce:  nonce,
-		Theme:  theme,
-		Height: bundle.Manifest.Render.Height,
+		Nonce:      nonce,
+		Theme:      theme,
+		Height:     bundle.Manifest.Render.Height,
+		UserAssets: userAssets,
 	})
 	if err != nil {
 		return nil, err

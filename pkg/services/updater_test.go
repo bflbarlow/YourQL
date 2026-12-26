@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Masterminds/semver/v3"
 )
 
 // Updater verification suite (TECH_REVIEW_20260824.md F-4 / P3). These lock
@@ -101,5 +103,85 @@ func TestDownloadUpdate_RefusesHTTPErrorStatus(t *testing.T) {
 
 	if err := DownloadUpdate(srv.URL+"/yourql", sha256hex([]byte("anything"))); err == nil {
 		t.Fatal("HTTP error status must be refused")
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Release selection (the /releases/latest 404 fix)
+// ---------------------------------------------------------------------------
+
+func rel(tag string, draft, prerelease bool) ghRelease {
+	return ghRelease{TagName: tag, Draft: draft, Prerelease: prerelease}
+}
+
+func TestSelectLatestRelease_AllPrereleasesCurrentPrerelease(t *testing.T) {
+	// The real repository state: only pre-releases. A pre-release build must
+	// see the newest one instead of the 404 from /releases/latest.
+	rels := []ghRelease{
+		rel("v0.4.0", false, true),
+		rel("v0.4.8", false, true),
+		rel("v0.4.7", false, true),
+	}
+	got := selectLatestRelease(rels, semver.MustParse("0.4.7-1"))
+	if got == nil || got.TagName != "v0.4.8" {
+		t.Fatalf("want v0.4.8, got %+v", got)
+	}
+}
+
+func TestSelectLatestRelease_OnlyPrereleasesFallbackForStableBuild(t *testing.T) {
+	// A build whose version has no pre-release suffix still gets a candidate
+	// when the repo has no stable release at all (fallback), so a beta user is
+	// not stuck with "no releases found".
+	rels := []ghRelease{
+		rel("v0.4.7", false, true),
+		rel("v0.4.8", false, true),
+	}
+	got := selectLatestRelease(rels, semver.MustParse("0.4.5"))
+	if got == nil || got.TagName != "v0.4.8" {
+		t.Fatalf("want v0.4.8 (fallback), got %+v", got)
+	}
+}
+
+func TestSelectLatestRelease_StableBuildPrefersStable(t *testing.T) {
+	// With a stable release present, a stable build must not be offered a
+	// higher-numbered pre-release.
+	rels := []ghRelease{
+		rel("v0.4.0", false, false),
+		rel("v0.5.0-rc1", false, true),
+	}
+	got := selectLatestRelease(rels, semver.MustParse("0.3.0"))
+	if got == nil || got.TagName != "v0.4.0" {
+		t.Fatalf("want v0.4.0, got %+v", got)
+	}
+}
+
+func TestSelectLatestRelease_PrereleaseBuildTakesHighest(t *testing.T) {
+	// A pre-release build is offered later pre-releases.
+	rels := []ghRelease{
+		rel("v0.4.0", false, false),
+		rel("v0.5.0-rc1", false, true),
+	}
+	got := selectLatestRelease(rels, semver.MustParse("0.4.8-1"))
+	if got == nil || got.TagName != "v0.5.0-rc1" {
+		t.Fatalf("want v0.5.0-rc1, got %+v", got)
+	}
+}
+
+func TestSelectLatestRelease_IgnoresDraftsAndBadTags(t *testing.T) {
+	rels := []ghRelease{
+		rel("v9.9.9", true, false),   // draft
+		rel("nightly", false, false), // unparseable
+		rel("v0.4.8", false, true),
+	}
+	got := selectLatestRelease(rels, semver.MustParse("0.4.0-1"))
+	if got == nil || got.TagName != "v0.4.8" {
+		t.Fatalf("want v0.4.8, got %+v", got)
+	}
+}
+
+func TestSelectLatestRelease_NoneAvailable(t *testing.T) {
+	rels := []ghRelease{rel("v1.0.0", true, false), rel("not-a-version", false, false)}
+	if got := selectLatestRelease(rels, semver.MustParse("0.1.0")); got != nil {
+		t.Fatalf("want nil, got %+v", got)
 	}
 }

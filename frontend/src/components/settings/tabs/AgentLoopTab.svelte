@@ -57,7 +57,8 @@
       'response.render_chart_parse_error': 'response_render_chart_parse_error',
       'response.respond_parse_error': 'response_respond_parse_error',
       'response.loop_exhausted': 'response_loop_exhausted',
-      'response.empty_truncated': 'response_empty_truncated'
+      'response.empty_truncated': 'response_empty_truncated',
+      'response.reasoning_starved': 'response_reasoning_starved'
     }
     return map[key] || key
   }

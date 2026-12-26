@@ -111,8 +111,8 @@ func TestBindListExpansion(t *testing.T) {
 	}
 }
 
-func TestManifestRBSFields(t *testing.T) {
-	y := `rbs: 1
+func TestManifestHDVBFields(t *testing.T) {
+	y := `hdvb: 1
 name: Sales
 connection: sales
 dialect: postgres
@@ -132,8 +132,8 @@ queries:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.RBS != 1 || m.Version != 1 {
-		t.Fatalf("rbs/version: %d/%d", m.RBS, m.Version)
+	if m.HDVB != 1 || m.Version != 1 {
+		t.Fatalf("hdvb/version: %d/%d", m.HDVB, m.Version)
 	}
 	if m.EffectiveConnection() != "sales" || m.EffectiveDialect() != "postgres" {
 		t.Fatalf("connection/dialect: %q/%q", m.EffectiveConnection(), m.EffectiveDialect())
@@ -160,7 +160,7 @@ func TestManifestDefaultsConnectionDialect(t *testing.T) {
 }
 
 func TestValidateIdentifierNeedsAllowlist(t *testing.T) {
-	y := `rbs: 1
+	y := `hdvb: 1
 name: X
 parameters:
   - name: col
@@ -169,7 +169,7 @@ queries:
   - name: q
 `
 	sql := "-- yourql:query q\nSELECT * FROM t ORDER BY {{col}}\n"
-	html := "<!doctype html><html><body><script>window.ReportBundle.ready.then(()=>{});</script></body></html>"
+	html := "<!doctype html><html><body><script>window.DataVizBundle.ready.then(()=>{});</script></body></html>"
 	b, err := ParseBundle(y, sql, html)
 	if err != nil {
 		t.Fatal(err)
@@ -183,15 +183,15 @@ queries:
 	}
 }
 
-func TestRBSHashPrefix(t *testing.T) {
+func TestHDVBHashPrefix(t *testing.T) {
 	b := &Bundle{YAMLText: "a\r\n", SQLText: "b", HTMLText: "c"}
-	if !strings.HasPrefix(b.RBSHash(), "rbs1:") {
-		t.Fatalf("rbs hash prefix: %q", b.RBSHash())
+	if !strings.HasPrefix(b.HDVBHash(), "hdvb1:") {
+		t.Fatalf("hdvb hash prefix: %q", b.HDVBHash())
 	}
 	// CRLF and LF hash identically (text normalization).
 	b2 := &Bundle{YAMLText: "a\n", SQLText: "b", HTMLText: "c"}
-	if b.RBSHash() != b2.RBSHash() {
-		t.Fatal("CRLF normalization changed the rbs hash")
+	if b.HDVBHash() != b2.HDVBHash() {
+		t.Fatal("CRLF normalization changed the hdvb hash")
 	}
 }
 
@@ -214,19 +214,19 @@ func TestBundleHashFilesSpec(t *testing.T) {
 	if e == f {
 		t.Fatal("path is not part of the hash")
 	}
-	if !strings.HasPrefix(a, "rbs1:") {
-		t.Fatalf("missing rbs1 namespace: %q", a)
+	if !strings.HasPrefix(a, "hdvb1:") {
+		t.Fatalf("missing hdvb1 namespace: %q", a)
 	}
 }
 
-func TestRBSFileSetIncludesQueriesAndAssets(t *testing.T) {
+func TestHDVBFileSetIncludesQueriesAndAssets(t *testing.T) {
 	b := &Bundle{
 		Manifest: &Manifest{Name: "X"},
 		HTMLText: "<html></html>",
 		Queries:  []Query{{Name: "q", SQL: "SELECT 1"}},
 	}
-	fs := b.RBSFileSet("rbs: 1\nname: X\n", []ResolvedAsset{{Kind: "js", Content: "x"}})
-	if string(fs["manifest.yaml"]) != "rbs: 1\nname: X\n" {
+	fs := b.HDVBFileSet("hdvb: 1\nname: X\n", []ResolvedAsset{{Kind: "js", Content: "x"}}, []UserAsset{{Name: "world.geo.json", MediaType: "application/geo+json", Content: []byte(`{"type":"FeatureCollection"}`)}})
+	if string(fs["manifest.yaml"]) != "hdvb: 1\nname: X\n" {
 		t.Fatalf("manifest.yaml: %q", fs["manifest.yaml"])
 	}
 	if string(fs["index.html"]) != "<html></html>" {
@@ -237,36 +237,39 @@ func TestRBSFileSetIncludesQueriesAndAssets(t *testing.T) {
 	}
 	found := false
 	for k := range fs {
-		if strings.HasPrefix(k, "assets/") {
+		if strings.HasPrefix(k, "lib/") {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatal("resolved asset not in the file set")
+		t.Fatal("resolved library not in lib/")
+	}
+	if string(fs["assets/world.geo.json"]) != `{"type":"FeatureCollection"}` {
+		t.Fatalf("user asset not in assets/: %q", fs["assets/world.geo.json"])
 	}
 }
 
 func TestPayloadSchema(t *testing.T) {
-	p := BuildPayload(PageInfo{Name: "x"}, "sha256:legacy", "rbs1:x", nil, nil, "light", RunInfo{}, nil, nil, nil)
-	if p.Schema != "report-payload/1" {
+	p := BuildPayload(PageInfo{Name: "x"}, "sha256:legacy", "hdvb1:x", nil, nil, "light", RunInfo{}, nil, nil, nil)
+	if p.Schema != "hdvb-payload/1" {
 		t.Fatalf("payload schema: %q", p.Schema)
 	}
-	// RBS/1 fields the standard requires are present and populated.
-	if p.Bundle != "x" || p.Name != "x" || p.Hash != "rbs1:x" {
-		t.Fatalf("rbs fields: bundle=%q name=%q hash=%q", p.Bundle, p.Name, p.Hash)
+	// HDVB/1 fields the standard requires are present and populated.
+	if p.Bundle != "x" || p.Name != "x" || p.Hash != "hdvb1:x" {
+		t.Fatalf("hdvb fields: bundle=%q name=%q hash=%q", p.Bundle, p.Name, p.Hash)
 	}
 }
 
 func TestPayloadCarriesPerQueryError(t *testing.T) {
 	good := &engine.QueryResult{Columns: []string{"a"}, Rows: [][]interface{}{{1}}, RowCount: 1}
-	p := BuildPayload(PageInfo{Name: "x"}, "sha256:x", "rbs1:x", nil, nil, "light", RunInfo{},
+	p := BuildPayload(PageInfo{Name: "x"}, "sha256:x", "hdvb1:x", nil, nil, "light", RunInfo{},
 		map[string]*engine.QueryResult{"ok": good}, nil, map[string]string{"bad": "syntax error"})
 	if p.Queries["ok"].Error != "" {
 		t.Fatalf("successful query has error: %q", p.Queries["ok"].Error)
 	}
 	bad, ok := p.Queries["bad"]
 	if !ok {
-		t.Fatal("failed query absent from payload (RBS §7 requires an entry)")
+		t.Fatal("failed query absent from payload (HDVB §7 requires an entry)")
 	}
 	if bad.Error != "syntax error" {
 		t.Fatalf("failed query error: %q", bad.Error)
@@ -276,16 +279,16 @@ func TestPayloadCarriesPerQueryError(t *testing.T) {
 	}
 }
 
-func TestBuilderSystemPromptIncludesRBS(t *testing.T) {
+func TestBuilderSystemPromptIncludesHDVB(t *testing.T) {
 	p := BuilderSystemPrompt(nil)
-	for _, want := range []string{"RBS/1", "{{name}}", "window.ReportBundle", "immutable", "connection", "queries/<name>.sql"} {
+	for _, want := range []string{"HDVB/1", "{{name}}", "window.DataVizBundle", "immutable", "connection", "queries/<name>.sql"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("builder system prompt is missing %q", want)
 		}
 	}
 }
 
-func TestBuildRBSManifestYAML(t *testing.T) {
+func TestBuildHDVBManifestYAML(t *testing.T) {
 	m := &Manifest{
 		Version:      1,
 		Name:         "Sales",
@@ -293,12 +296,12 @@ func TestBuildRBSManifestYAML(t *testing.T) {
 		Parameters:   []ParameterSpec{{Name: "org", Type: "identifier", Immutable: true, Options: []string{"acme"}}},
 		Queries:      []QuerySpec{{Name: "q"}},
 	}
-	out, err := BuildRBSManifestYAML(m, "sales", "postgres")
+	out, err := BuildHDVBManifestYAML(m, "sales", "postgres")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "rbs: 1") || !strings.Contains(out, "connection: sales") || !strings.Contains(out, "dialect: postgres") {
-		t.Fatalf("rbs manifest missing fields:\n%s", out)
+	if !strings.Contains(out, "hdvb: 1") || !strings.Contains(out, "connection: sales") || !strings.Contains(out, "dialect: postgres") {
+		t.Fatalf("hdvb manifest missing fields:\n%s", out)
 	}
 	if strings.Contains(out, "\ndata_source_id:") {
 		t.Fatalf("data_source_id must be nested under extensions:\n%s", out)
@@ -308,7 +311,7 @@ func TestBuildRBSManifestYAML(t *testing.T) {
 	}
 }
 
-// --- multi-connection routing (RBS §8.9) ---
+// --- multi-connection routing (HDVB §8.9) ---
 
 type recordingExecutor struct {
 	tag   string
@@ -334,7 +337,7 @@ func (r *staticResolver) Resolve(name string) (Executor, PlaceholderStyle, error
 }
 
 func TestRunnerRoutesQueriesToConnections(t *testing.T) {
-	yaml := "rbs: 1\nname: multi\nconnection: sales\ndialect: mysql\n" +
+	yaml := "hdvb: 1\nname: multi\nconnection: sales\ndialect: mysql\n" +
 		"queries:\n  - name: q_default\n  - name: q_analytics\n    connection: analytics\n    dialect: postgres\n"
 	sql := "-- yourql:query q_default\nSELECT 1\n-- yourql:query q_analytics\nSELECT 2\n"
 	b, err := ParseBundle(yaml, sql, "<html><script></script></html>")
@@ -360,7 +363,7 @@ func TestRunnerRoutesQueriesToConnections(t *testing.T) {
 }
 
 func TestRunnerUnknownConnectionIsSourceUnavailable(t *testing.T) {
-	yaml := "rbs: 1\nname: multi\nconnection: sales\nqueries:\n  - name: q1\n    connection: missing\n"
+	yaml := "hdvb: 1\nname: multi\nconnection: sales\nqueries:\n  - name: q1\n    connection: missing\n"
 	sql := "-- yourql:query q1\nSELECT 1\n"
 	b, err := ParseBundle(yaml, sql, "<html><script></script></html>")
 	if err != nil {
