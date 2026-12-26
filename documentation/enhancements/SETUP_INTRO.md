@@ -112,7 +112,7 @@ is still possible but not encouraged.
 │  │  a model│    │  a DB   │    │ away    │                  │
 │  └─────────┘    └─────────┘    └─────────┘                  │
 │                                                              │
-│  Your data stays on your machine. No telemetry. No cloud.    │
+│  Your data stays local. Models can be local or cloud.        │
 │  Your database is read-only — YourQL never writes to it.     │
 │                                                              │
 │            [ Skip for now ]    [ Get Started → ]             │

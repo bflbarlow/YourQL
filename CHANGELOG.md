@@ -18,7 +18,9 @@ shipped version is the git tag baked into the binary at build time
   the application itself runs entirely on your machine (no account, no server,
   no telemetry), that it can run fully self-contained with local models and
   local databases so nothing leaves your environment, and that data is sent to
-  a cloud model or remote data source only when you configure one.
+  a cloud model or remote data source only when you configure one. The same
+  clarification was applied to the README and the brand-voice copy in
+  `documentation/private/PERSONALITY.md` and `enhancements/SETUP_INTRO.md`.
 - **Clearer About disclaimer.** The wording now reads that the models you
   configure *may be given access* to the databases you configure, advises
   proceeding cautiously with sensitive data, and clarifies that a fully

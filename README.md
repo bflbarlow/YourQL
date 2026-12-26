@@ -4,7 +4,7 @@
 
 YourQL is a desktop application that lets you query your databases using natural language. Instead of writing SQL by hand, you ask questions the way you'd ask a colleague — and YourQL translates them into accurate, safe queries using your preferred AI model. The results come back as interactive tables, charts, and plain-English summaries.
 
-Everything runs locally on your machine. Your database credentials, conversation history, and API keys never leave your computer unless you explicitly configure a cloud LLM provider.
+The application itself runs entirely on your own machine — no account, no server, no telemetry. It can run fully self-contained with local models and local databases, so nothing leaves your environment; and your credentials, conversations, and API keys never leave your computer unless you configure a cloud model or a remote data source.
 
 ---
 
@@ -193,7 +193,7 @@ Settings survive app refreshes, restarts, and upgrades. On first launch after up
 
 ## Security & Privacy
 
-- **Your data stays local** — All conversations, settings, and connection details are stored in a local SQLite database at `~/.yourql/yourql.db`. Nothing is sent to the cloud unless you configure a cloud LLM provider.
+- **Your data stays local** — All conversations, settings, and connection details are stored in a local SQLite database at `~/.yourql/yourql.db`. Nothing is sent to the cloud unless you configure a cloud model or connect to a remote data source.
 - **API keys and passwords are stored locally** — Provider API keys and database credentials are saved in the same local database. They are never serialized to the frontend and never sent to any server other than the LLM provider you configure. Editing other provider or data source settings will not clear your existing API key or password.
 - **Read-only by design** — YourQL is built on an absolute read-only invariant. `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, and any other write operations are unconditionally forbidden against configured data sources. Only `SELECT` statements (and read-only CTEs) are allowed.
 - **No telemetry, no analytics, no phoning home** — YourQL does not collect usage data or communicate with any server other than the LLM API endpoint you configure and the databases you connect to.
