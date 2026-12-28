@@ -21,15 +21,25 @@ func IsHomebrewManaged() bool {
 	if runtime.GOOS != "darwin" {
 		return false
 	}
+	return isHomebrewManagedIn(homebrewPrefixes())
+}
 
-	// Standard Homebrew prefixes: Apple Silicon and Intel respectively. A
-	// HOMEBREW_PREFIX set in the environment (e.g. when launched from a shell
-	// with a custom prefix) is honoured as well.
-	prefixes := []string{"/opt/homebrew", "/usr/local"}
+// homebrewPrefixes returns the candidate Homebrew prefixes to inspect, in
+// priority order. A HOMEBREW_PREFIX from the environment (e.g. when launched
+// from a shell with a custom prefix) is honoured first; GUI launches normally
+// see only the two standard locations.
+func homebrewPrefixes() []string {
+	prefixes := []string{"/opt/homebrew", "/usr/local"} // Apple Silicon, Intel
 	if p := os.Getenv("HOMEBREW_PREFIX"); p != "" {
 		prefixes = append([]string{p}, prefixes...)
 	}
+	return prefixes
+}
 
+// isHomebrewManagedIn reports whether any of the given prefixes holds a
+// Caskroom entry for the "yourql" cask. Split out so it can be tested without
+// touching the real Homebrew prefixes.
+func isHomebrewManagedIn(prefixes []string) bool {
 	for _, p := range prefixes {
 		if info, err := os.Stat(filepath.Join(p, "Caskroom", "yourql")); err == nil && info.IsDir() {
 			return true
