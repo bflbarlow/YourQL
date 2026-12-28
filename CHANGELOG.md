@@ -17,10 +17,15 @@ shipped version is the git tag baked into the binary at build time
 - **Homebrew distribution.** YourQL is installable as a Homebrew cask from a
   custom tap:
   `brew trust bflbarlow/tap && brew install --cask bflbarlow/tap/yourql`.
-  The cask points at the notarized macOS DMG; see the
+  The cask points at the notarized macOS DMG. `scripts/update-homebrew-cask.sh`
+  republishes the cask on each release; see the
   [package distribution guide](documentation/operations/PACKAGE_DISTRIBUTION.md).
 
 ### Changed
+- **Homebrew-aware updater.** When YourQL is installed as a Homebrew cask, the
+  About panel's update check still reports new versions but replaces
+  "Download & Install" with an instruction to run `brew upgrade --cask yourql`,
+  so the app and Homebrew never fight over the same bundle.
 - **Accurate "What is YourQL?" blurb.** The About text now states plainly that
   the application itself runs entirely on your machine (no account, no server,
   no telemetry), that it can run fully self-contained with local models and

@@ -510,6 +510,27 @@ gh release upload v0.5.0 \
 - Verify: `gh release view v0.5.0 --json assets --jq '.assets[].name'` should
   list all **five** files (dmg, exe, AppImage, msix, checksums.txt).
 
+### Step 10b — Update the Homebrew cask
+
+The macOS DMG is also distributed through the Homebrew tap
+(`bflbarlow/homebrew-tap`). Point the cask at the DMG you just released:
+
+```bash
+scripts/update-homebrew-cask.sh            # version from the latest git tag
+```
+
+It hashes `build/bin/YourQL-<ver>-darwin-universal.dmg`, rewrites `version` +
+`sha256` in `Casks/yourql.rb`, and commits + pushes the tap. See
+`PACKAGE_DISTRIBUTION.md` §4.5 for options (`DMG=`, `TAP_DIR=`, `PUSH=0`).
+
+After pushing, sanity-check that Homebrew accepts the new artifact:
+
+```bash
+HOMEBREW_NO_AUTO_UPDATE=1 brew fetch --cask bflbarlow/tap/yourql   # verifies the sha256
+```
+
+> Skip this step only if you did not publish a DMG for this release.
+
 ### Step 11 — Verify the Release
 
 Download each artifact from the GitHub Releases page and test on a clean
@@ -520,6 +541,7 @@ machine (or VM):
 - [ ] Launch the app. Signed/notarized builds open with no prompt; otherwise use System Settings → Privacy & Security → Open Anyway (right-click → Open was removed in macOS 15).
 - [ ] About page shows `Version v0.5.0`.
 - [ ] Create a conversation, send a message, get a response.
+- [ ] (Optional) `brew trust bflbarlow/tap && brew install --cask bflbarlow/tap/yourql` installs the same version.
 
 **Windows:**
 - [ ] Download and run the installer.

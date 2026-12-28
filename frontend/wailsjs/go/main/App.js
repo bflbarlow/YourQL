@@ -278,6 +278,10 @@ export function IsAppStoreBuild() {
   return window['go']['main']['App']['IsAppStoreBuild']();
 }
 
+export function IsHomebrewManaged() {
+  return window['go']['main']['App']['IsHomebrewManaged']();
+}
+
 export function ListAllTags() {
   return window['go']['main']['App']['ListAllTags']();
 }

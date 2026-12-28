@@ -143,6 +143,8 @@ export function GetVizPageRegistry():Promise<Array<services.LibraryEntry>>;
 
 export function IsAppStoreBuild():Promise<boolean>;
 
+export function IsHomebrewManaged():Promise<boolean>;
+
 export function ListAllTags():Promise<Array<string>>;
 
 export function ListConnections():Promise<Array<main.ConnectionInfo>>;

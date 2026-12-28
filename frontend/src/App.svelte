@@ -25,7 +25,7 @@
     RemoveTagFromConversation, GetTagsForConversation, ListSkills,
     ListLLMProviders, ListDataSources, GetDiscussionDefaults,
     GetAppVersion, CheckForUpdate, DownloadUpdate, PerformUpgradeRestart,
-    IsAppStoreBuild,
+    IsAppStoreBuild, IsHomebrewManaged,
     GetAppSetting, SetAppSetting, ShouldShowGettingStarted,
     NeedsDatabaseImport, PickAndImportDatabase, SkipDatabaseImport
   } from '../wailsjs/go/main/App.js'
@@ -137,6 +137,7 @@
   // --- Version & auto-update state ---
   let appVersion = $state('loading...')
   let isAppStoreBuild = $state(false)
+  let isHomebrewManaged = $state(false)
   let updateInfo = $state(null)
   let updateChecking = $state(false)
   let updateDownloading = $state(false)
@@ -153,6 +154,11 @@
       isAppStoreBuild = await IsAppStoreBuild()
     } catch {
       isAppStoreBuild = false
+    }
+    try {
+      isHomebrewManaged = await IsHomebrewManaged()
+    } catch {
+      isHomebrewManaged = false
     }
   }
   loadAppVersion()
@@ -886,7 +892,10 @@
                     <pre>{updateInfo.release_notes}</pre>
                   </details>
                 {/if}
-                {#if updateDownloading}
+                {#if isHomebrewManaged}
+                  <p class="update-homebrew-note">This copy is managed by Homebrew — update it from a terminal:</p>
+                  <code class="update-homebrew-cmd">brew upgrade --cask yourql</code>
+                {:else if updateDownloading}
                   <span class="update-status">Downloading…</span>
                 {:else}
                   <button class="btn btn-primary" onclick={handleDownloadUpdate}>Download &amp; Install</button>
@@ -1567,6 +1576,15 @@
   .update-available { display: flex; flex-direction: column; gap: 0.75rem; }
   .update-available p { margin: 0; font-size: 0.95rem; color: var(--text-primary); }
   .update-available p strong { color: var(--color-warning); }
+  .update-homebrew-note { font-size: 0.9rem; color: var(--text-secondary); }
+  .update-homebrew-cmd {
+    align-self: flex-start;
+    padding: 0.35rem 0.6rem;
+    background: var(--code-bg); color: var(--code-fg);
+    border: 1px solid var(--border-primary);
+    border-radius: var(--radius-sm);
+    font-size: 0.85rem;
+  }
   .update-ready { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
   .update-notes { font-size: 0.85rem; color: var(--text-secondary); }
   .update-notes summary { cursor: pointer; color: var(--color-primary); font-weight: 500; }

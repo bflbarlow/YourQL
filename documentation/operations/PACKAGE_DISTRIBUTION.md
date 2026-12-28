@@ -174,7 +174,10 @@ Notes:
 - Do **not** use the `url` stanza's `verified:` parameter — it is **deprecated**;
   Homebrew now verifies the download URL against the `homepage` by default.
 - `depends_on :macos` is **required** for a macOS-only cask (the
-  `Homebrew/OSDependsOn` style rule); `brew style --cask` auto-fixes it.
+  `Homebrew/OSDependsOn` style rule); `brew style --cask` auto-fixes it. Do
+  **not** pin a minimum (e.g. `depends_on macos: :big_sur`) — a version at or
+  below Homebrew's own floor is flagged as *redundant*. Our binary declares
+  `minos 11.0`, below Homebrew's floor, so `:macos` is correct.
 - `desc` must not start with the app name or end with a period.
 - Declare **only required dependencies**, and avoid scripts or permissions
   broader than the install needs (ours needs none).
@@ -185,13 +188,22 @@ Notes:
 
 ### 4.5 Publishing a new version
 
-After the GitHub Release exists (see `RELEASE_DEPLOYMENT.md`) and `checksums.txt`
-is generated:
+Run the cask bumper after the DMG is built/signed (and after the GitHub Release
+exists, per `RELEASE_DEPLOYMENT.md`):
 
-1. Copy the DMG's line from `checksums.txt` → the new `sha256`.
-2. In `bflbarlow/homebrew-tap`, edit `Casks/yourql.rb`: bump `version` and
-   `sha256`.
-3. Commit and push to the tap's default branch. No CI required for the first cut.
+```bash
+# version inferred from the latest git tag; DMG from the repo convention
+scripts/update-homebrew-cask.sh
+
+# or explicitly:
+scripts/update-homebrew-cask.sh 0.6.0
+DMG=path/to/YourQL-0.6.0-darwin-universal.dmg TAP_DIR=~/Wails/homebrew-tap \
+  scripts/update-homebrew-cask.sh 0.6.0
+```
+
+It hashes the DMG, rewrites `version` + `sha256` in `Casks/yourql.rb`, then (by
+default) commits and pushes the tap. It is idempotent (re-running is a no-op).
+The manual equivalent is to edit those two lines and push.
 
 ### 4.6 User install
 
@@ -426,19 +438,29 @@ In an Arch container/VM: `makepkg -si` (builds and installs), then
 
 ---
 
-## 7. In-App Updater Interaction ⚠️
+## 7. In-App Updater Interaction
 
-YourQL's in-app update check reads GitHub Releases. Once apt/pacman/Homebrew
-manage the install, an in-app **"Download & install"** would fight the package
-manager (and may write to a root-owned path).
+YourQL's in-app update check reads GitHub Releases. A package-managed install
+must not also self-update — the two would fight over the same bundle (and a
+`/usr`-owned path may not even be writable).
 
-**Prerequisite before apt/pacman (and ideally Homebrew) go live:**
+**Homebrew — DONE.** `services.IsHomebrewManaged()` detects a cask install by
+the presence of `<prefix>/Caskroom/yourql` (the running bundle's own path
+cannot reveal this, since Homebrew copies it to `/Applications` or a custom
+`--appdir`). It is exposed to the UI as `IsHomebrewManaged`; when true the About
+panel still *checks* for updates but replaces the **Download & Install** button
+with:
 
-- Detect a package-managed install (e.g. the binary lives under `/usr/bin` and
-  is owned by a package, or a `packaged` build tag is set).
-- When detected: **hide the install button** and show *"Updates are managed by
-  your package manager."*
-- AppImage / DMG keep the current self-update behaviour.
+> This copy is managed by Homebrew — update it from a terminal:
+> `brew upgrade --cask yourql`
+
+App Store builds return `false` (the App Store owns updates, and the updater is
+hidden entirely).
+
+**Still to do for apt/pacman (out of current scope):** the equivalent detection
+for distro packages (e.g. `/usr/bin` ownership, or a `packaged` build tag) plus
+the same UI treatment. AppImage and the DMG keep the current self-update
+behaviour.
 
 ---
 

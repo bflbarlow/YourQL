@@ -1215,6 +1215,17 @@ func (a *App) IsAppStoreBuild() bool {
 	return services.IsAppStoreBuild
 }
 
+// IsHomebrewManaged reports whether this copy was installed by Homebrew as a
+// cask. When true the UI keeps the update *check* but replaces the
+// download-and-install action with `brew upgrade --cask yourql`, so the app and
+// Homebrew never fight over the same bundle.
+func (a *App) IsHomebrewManaged() bool {
+	if services.IsAppStoreBuild {
+		return false
+	}
+	return services.IsHomebrewManaged()
+}
+
 // ---------------------------------------------------------------------------
 // Diagnostic Logging
 // ---------------------------------------------------------------------------
