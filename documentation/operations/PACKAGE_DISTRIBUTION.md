@@ -219,9 +219,11 @@ brew trust bflbarlow/tap
 HOMEBREW_NO_INSTALL_FROM_API=1 brew install --cask bflbarlow/tap/yourql
 brew uninstall --cask bflbarlow/tap/yourql
 brew style --fix --cask bflbarlow/tap/yourql   # DSL/style (needs no compiler)
-brew audit --new --cask bflbarlow/tap/yourql   # needs working Command Line Tools
+brew audit --cask bflbarlow/tap/yourql         # correctness/style for the tap (clean)
+# needs current Command Line Tools + network; reports upstream submission gates:
+brew audit --new --online --cask bflbarlow/tap/yourql
 
-# from the contribution checkout, runs the relevant online audit checks
+# (homebrew/* contributions only) the repo's full typecheck/style/test suite:
 brew lgtm --online
 
 # macOS trust check
@@ -231,6 +233,14 @@ spctl -a -vvv /Applications/YourQL.app    # "accepted, source=Notarized Develope
 **Inspect the installed files and the user-facing output, not just the exit
 status** — confirm `/Applications/YourQL.app` launches and `brew uninstall`
 removes it cleanly without touching `~/.yourql`.
+
+> **Expected `--new --online` failures for a self-hosted tap.** The online audit
+> enforces Homebrew's *upstream submission* gates: the release must not be a
+> GitHub pre-release, and the repo must clear the notability bar (≥75 stars /
+> ≥30 forks / ≥30 watchers). A tap not destined for `homebrew/homebrew-cask`
+> will report both — they are acceptance gates, not cask defects. Use
+> `brew audit --cask <tap>/<name>` (no `--new`/`--online`) as the gate for a
+> custom tap; it passes cleanly.
 
 ### 4.8 Submitting upstream to `homebrew/homebrew-cask`
 
