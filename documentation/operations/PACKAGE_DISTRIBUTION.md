@@ -148,11 +148,12 @@ cask "yourql" do
   version "0.5.0"
   sha256 "a92f3e07e56b5658176ee763f90eeb1aeb24116668a29d0387949ce559f8c627"
 
-  url "https://github.com/bflbarlow/YourQL/releases/download/v#{version}/YourQL-#{version}-darwin-universal.dmg",
-      verified: "github.com/bflbarlow/YourQL"
+  url "https://github.com/bflbarlow/YourQL/releases/download/v#{version}/YourQL-#{version}-darwin-universal.dmg"
   name "YourQL"
   desc "Natural-language database queries"
   homepage "https://github.com/bflbarlow/YourQL"
+
+  depends_on :macos
 
   app "YourQL.app"
 
@@ -170,8 +171,10 @@ Notes:
 - `version` has **no** leading `v`; the URL template re-adds it (`v#{version}`).
 - `sha256` is the **DMG** hash from `checksums.txt` — the URL is versioned, so
   the checksum must be pinned.
-- `verified:` asserts the URL belongs to the upstream repo (Homebrew lint
-  expects it for GitHub-hosted downloads).
+- Do **not** use the `url` stanza's `verified:` parameter — it is **deprecated**;
+  Homebrew now verifies the download URL against the `homepage` by default.
+- `depends_on :macos` is **required** for a macOS-only cask (the
+  `Homebrew/OSDependsOn` style rule); `brew style --cask` auto-fixes it.
 - `desc` must not start with the app name or end with a period.
 - Declare **only required dependencies**, and avoid scripts or permissions
   broader than the install needs (ours needs none).
@@ -193,8 +196,12 @@ is generated:
 ### 4.6 User install
 
 ```bash
-brew install --cask bflbarlow/tap/yourql     # resolves to yourql
+brew trust bflbarlow/tap                      # third-party taps must be trusted first
+brew install --cask bflbarlow/tap/yourql      # resolves to yourql
 ```
+
+Homebrew requires `brew trust <tap>` for non-official taps before it will load
+their casks.
 
 Upgrade with `brew upgrade --cask yourql`; remove with
 `brew uninstall --cask yourql` (data in `~/.yourql` is preserved).
@@ -208,10 +215,11 @@ Use the current reference commands. For a cask:
 
 ```bash
 # from a checkout of the tap (fully-qualified, since it is a custom tap)
+brew trust bflbarlow/tap
 HOMEBREW_NO_INSTALL_FROM_API=1 brew install --cask bflbarlow/tap/yourql
 brew uninstall --cask bflbarlow/tap/yourql
-brew audit --new --cask bflbarlow/tap/yourql
-brew style --fix --cask bflbarlow/tap/yourql
+brew style --fix --cask bflbarlow/tap/yourql   # DSL/style (needs no compiler)
+brew audit --new --cask bflbarlow/tap/yourql   # needs working Command Line Tools
 
 # from the contribution checkout, runs the relevant online audit checks
 brew lgtm --online
