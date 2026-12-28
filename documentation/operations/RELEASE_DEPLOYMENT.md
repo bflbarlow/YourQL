@@ -161,7 +161,10 @@ assemble checksums and uploads from the staging dir. Suggested order:
 2. **macOS App Store** — `scripts/build-mas.sh` → copy `YourQL-MAS.pkg` out.
 3. **Windows** — `wails build ... windows/amd64 -nsis -clean` → copy
    `YourQL-amd64-installer.exe` out.
-4. **Linux** — `./scripts/build-appimage.sh` (no `-clean`) → copy the AppImage out.
+4. **Linux** — `./scripts/build-appimage.sh` (no `-clean`) → copy the AppImage
+   out. (The Dockerfile must keep its
+   `-tags "desktop,production,webkit2_41,minicore_disabled"` and stay on the
+   `ubuntu:22.04` base — see the Step 8 gotcha.)
 
 (You *can* drop `-clean` and let each build overwrite in place, but stale files
 then linger in `build/bin` and can be uploaded by mistake — prefer the staging
@@ -432,6 +435,17 @@ Desktop first (`open -a Docker`) and wait until `docker info` succeeds, or the
 build fails with "failed to connect to the docker API". The version is injected
 via ldflags automatically.
 
+> **Gotcha — build tags are mandatory in `Dockerfile.appimage`.** Wails selects
+> its real app only when one of the `dev`/`production`/`bindings` tags is set.
+> A bare `go build` compiles `wails/v2/internal/app/app_default_unix.go` (the
+> stub) instead — the binary builds cleanly but exits at startup with
+> **"Wails applications will not build without the correct build tags."** The
+> image must build with `-tags "desktop,production,webkit2_41,minicore_disabled"`
+> (`production` for the real app; `webkit2_41` for `libwebkit2gtk-4.1-dev`;
+> `minicore_disabled` to skip Snowflake's init-time `dlopen`). The base image
+> must stay on `ubuntu:22.04` — see the glibc-floor gotcha below.
+> This is already set in `Dockerfile.appimage` — keep it there.
+
 ### Step 9 — Generate Checksums
 
 Run from the staging dir. **Watch the exact filenames** — only the DMG, AppImage,
@@ -501,6 +515,9 @@ machine (or VM):
 
 **Linux:**
 - [ ] Download the AppImage, `chmod +x`, run it.
+- [ ] It opens the UI — it must **not** print
+      `Wails applications will not build without the correct build tags.`
+      (if it does, see "If Something Goes Wrong").
 - [ ] About page shows `Version v0.5.0`.
 - [ ] Create a conversation, send a message, get a response.
 
@@ -518,6 +535,43 @@ Then check the binary:
 ```bash
 strings build/bin/YourQL.app/Contents/MacOS/YourQL | grep "0.5.0"
 ```
+
+### AppImage exits with "Wails applications will not build without the correct build tags."
+
+The Linux binary was compiled **without a Wails build tag**, so Wails linked its
+no-op stub (`wails/v2/internal/app/app_default_unix.go`, constraint
+`!dev && !production && !bindings`) instead of `app_production.go`. The build
+succeeds but the binary aborts at startup. It happens when
+`Dockerfile.appimage` uses a bare `go build`.
+
+Fix: build with `-tags "desktop,production,webkit2_41,minicore_disabled"`
+(`production` selects the real app; `webkit2_41` matches
+`libwebkit2gtk-4.1-dev`). Rebuild and re-upload the AppImage. To confirm a
+binary isn't the stub:
+```bash
+strings build/bin/YourQL | grep -c "will not build without the correct build tags"   # expect 0
+```
+
+### AppImage fails on older distros with "version `GLIBC_2.38' not found"
+
+The AppImage bundles the **build host's** shared libraries, and the dynamic
+loader resolves versioned `GLIBC_*` symbols against the **target** system's
+glibc. The effective glibc floor of the release is therefore whatever the
+Docker base image ships. Building on `ubuntu:24.04` (glibc 2.39) produced
+libraries requiring `GLIBC_2.38`, which abort at load on Ubuntu 22.04 (2.35),
+Debian 12 (2.36) and RHEL 9 (2.34).
+
+`Dockerfile.appimage` is pinned to `ubuntu:22.04` (glibc 2.35). It still ships
+`libwebkit2gtk-4.1-dev`, so the `webkit2_41` ABI is unchanged, but the maximum
+required symbol drops to `GLIBC_2.34`. Confirm after a build:
+```bash
+# max required symbol across the main binary and every bundled lib — expect 2.34
+for f in squashfs-root/usr/bin/yourql squashfs-root/usr/lib/*.so*; do
+  objdump -T "$f" 2>/dev/null | grep -o 'GLIBC_[0-9.]*'
+done | sort -V | tail -1
+```
+Do **not** move the base forward (e.g. to 24.04) without re-checking this — it
+silently raises the floor and breaks older-but-supported distros.
 
 ### Critical bug discovered after release
 

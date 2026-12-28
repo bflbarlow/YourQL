@@ -1,4 +1,11 @@
-FROM ubuntu:24.04
+# Base on Ubuntu 22.04 (glibc 2.35) on purpose. The AppImage bundles the
+# build host's shared libraries, and the dynamic loader resolves versioned
+# GLIBC_* symbols against the *target* system's glibc. Building on 24.04
+# (glibc 2.39) produced libs requiring GLIBC_2.38, which aborts at load time on
+# Ubuntu 22.04 (2.35), Debian 12 (2.36) and RHEL 9 (2.34) with
+# "version `GLIBC_2.38' not found". 22.04 still ships libwebkit2gtk-4.1-dev, so
+# the webkit2_41 ABI is preserved; it lowers the floor to glibc 2.35.
+FROM ubuntu:22.04
 
 ARG VERSION=dev
 
@@ -24,7 +31,19 @@ COPY frontend/wailsjs/ ./frontend/wailsjs/
 
 RUN go mod download
 
-RUN CGO_ENABLED=1 go build -ldflags "-X main.appVersion=${VERSION}" -o yourql .
+# Wails requires the `production` tag (its CLI adds `desktop,production`).
+# Without it, wails/v2/internal/app/app_default_unix.go is compiled instead of
+# app_production.go, yielding a binary that builds fine but exits at startup with
+# "Wails applications will not build without the correct build tags." The
+# `webkit2_41` tag matches libwebkit2gtk-4.1-dev (present in Ubuntu 22.04+).
+#
+# `minicore_disabled` drops the Snowflake "minicore" native library. Without it,
+# gosnowflake spawns an async goroutine at package init that extracts and
+# dlopen()s libsf_mini_core_*.so. A dlopen() from a non-main thread during Go
+# package init can race the dynamic loader and has been observed to crash with a
+# nil func-value call in unrelated init code (e.g. net/rpc) on some glibc/CPU
+# combinations. The macOS build already disables minicore; match it on Linux.
+RUN CGO_ENABLED=1 go build -tags "desktop,production,webkit2_41,minicore_disabled" -ldflags "-X main.appVersion=${VERSION}" -o yourql .
 
 # linuxdeploy ships as an AppImage whose runtime wrapper is a *static-pie* ELF.
 # Exec'ing it directly fails with "Exec format error" (exit 126) on
