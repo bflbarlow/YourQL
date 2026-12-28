@@ -901,9 +901,10 @@
           </div>
 
           <div class="about-disclaimer">
-            <h3>Disclaimer</h3>
-            <p>The models you configure may be given access to the databases you configure in this application. Databases with highly sensitive or controlled data should be used responsibly. If you are in doubt about the sensitivity of the data you have access to in your database, then please proceed cautiously.</p>
-            <p>This application can be deployed in an environment such that all models and databases are local or in-network where no data leaves the local or network environment it is in, but this requires technical knowledge and execution.</p>
+            <h3>Data Privacy &amp; Security Disclaimer</h3>
+            <p>You control where your data goes. YourQL only connects the databases and AI models you explicitly choose to configure. Depending on your setup and queries, YourQL may transmit database schemas, query text, error messages, and returned query results (actual row data) to the model endpoints you configure so they can generate and explain answers.</p>
+            <p>If you decide to configure YourQL with cloud or third-party models (such as via external APIs or providers like OpenRouter), you are choosing to send data outside your local environment, where it is subject to that provider’s privacy policy, retention terms, and compliance standards. It is your responsibility to ensure that any databases containing highly sensitive, regulated, or confidential data (such as PII, PHI, or proprietary records) are only connected to models and endpoints authorized for that level of sensitivity.</p>
+            <p>Keeping data local: YourQL can be configured to run entirely with local or in-network models and databases so that no data leaves your environment. Properly isolating your deployment requires technical awareness of the databases, models, and network endpoints you choose to use. If you are uncertain about how your data or a specific model handles information, consult the technical or security resources available for those systems before configuring them in YourQL.</p>
           </div>
 
           <div class="about-section">

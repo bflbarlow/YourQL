@@ -61,11 +61,11 @@ The application itself runs entirely on your own machine — no account, no serv
 
 <p align="center">
   <img src="screenshots/dashboards-view.png" alt="Dashboards View" width="45%" />
-  <img src="screenshots/dashboard-revenue-overview.png" alt="Dashboard — Revenue Overview" width="45%" />
+  <img src="screenshots/dashboard-global-flight-web.png" alt="Dashboard — The Global Flight Web" width="45%" />
 </p>
 
 <p align="center">
-  <img src="screenshots/dashboard-sales-rep-performance.png" alt="Dashboard — Sales Rep Performance" width="45%" />
+  <img src="screenshots/dashboard-cappuccino-affordability.png" alt="Dashboard — Cappuccino Affordability Index" width="45%" />
   <img src="screenshots/settings-llm-providers.png" alt="Model Configurations" width="45%" />
 </p>
 

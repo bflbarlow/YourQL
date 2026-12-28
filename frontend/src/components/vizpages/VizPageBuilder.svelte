@@ -216,7 +216,8 @@
   .builder-form label { display: flex; flex-direction: column; gap: var(--space-md); font-size: var(--font-md); font-weight: 500; color: var(--text-secondary); flex: 1; min-width: 180px; }
   .builder-form select { width: 100%; box-sizing: border-box; padding: var(--space-lg) var(--space-xl); border: 1px solid var(--border-primary); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); font-size: var(--font-md); transition: border-color 0.2s ease; }
   .builder-form select:focus { outline: none; border-color: var(--color-accent); }
-  .builder-prompt { margin: 12px 16px 0; padding: 10px; border: 1px solid var(--border-primary); border-radius: 6px; background: var(--bg-primary); color: var(--text-primary); resize: vertical; font-family: inherit; }
+  .builder-prompt { margin: 12px 16px 0; padding: var(--space-lg) var(--space-xl); border: 1px solid var(--border-primary); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); font-size: var(--font-md); font-family: inherit; line-height: 1.5; resize: vertical; min-height: 120px; box-sizing: border-box; }
+  .builder-prompt:focus { outline: none; border-color: var(--color-accent); }
   .builder-error { margin: 10px 16px 0; padding: 8px 10px; background: rgba(176,0,32,0.08); color: #b00020; border-radius: 6px; font-size: 0.82rem; }
   .builder-log { margin: 12px 16px; padding: 8px; background: var(--bg-secondary); border-radius: 6px; max-height: 160px; overflow: auto; font-size: 0.78rem; }
   .log-line { display: flex; gap: 8px; padding: 1px 0; }
