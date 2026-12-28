@@ -444,9 +444,10 @@ via ldflags automatically.
 > to spawn a new child process"** on any machine that lacks the package. So the
 > build uses `appimagetool` (packages the AppDir only) rather than
 > `linuxdeploy` (copies the whole library stack), and `scripts/AppDir/AppRun`
-> checks for `libwebkit2gtk-4.1.so.0` + `libgtk-3.so.0` and prints install
-> instructions if they are missing. Runtime requirements:
-> `libgtk-3-0` + `libwebkit2gtk-4.1-0` (Debian/Ubuntu).
+> asks the dynamic loader (`ldd`) which libraries are missing and prints a
+> distro-tailored install hint. Runtime requirements:
+> `libgtk-3-0` + `libwebkit2gtk-4.1-0` (Debian/Ubuntu) / `webkit2gtk-4.1`
+> (Arch).
 
 > **Gotcha — build tags are mandatory in `Dockerfile.appimage`.** Wails selects
 > its real app only when one of the `dev`/`production`/`bindings` tags is set.

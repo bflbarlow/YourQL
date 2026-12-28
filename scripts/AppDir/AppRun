@@ -4,28 +4,52 @@
 # The AppImage ships only the application binary. Wails on Linux uses the
 # system GTK3 + WebKitGTK as its webview backend — WebKitGTK cannot be bundled
 # (its helper processes are launched from a hardcoded absolute path and must
-# match the library exactly). Verify they are present and, if not, print an
-# actionable message instead of a cryptic dynamic-loader error.
+# match the library exactly). Check that the runtime is present and, if not,
+# print an actionable message instead of a cryptic dynamic-loader error.
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
+BIN="$HERE/usr/bin/yourql"
 
+# Prefer asking the dynamic loader itself (the mechanism behind ldd): it uses
+# the real search path — ld.so.cache, the default dirs (/lib, /usr/lib, …) and
+# LD_LIBRARY_PATH — so it is not fooled by a stale or absent ldconfig cache the
+# way a plain `ldconfig -p` grep can be. If ldd is unavailable, fall back to
+# probing the cache.
 missing=""
-for lib in libwebkit2gtk-4.1.so.0 libgtk-3.so.0; do
-    if ! ldconfig -p 2>/dev/null | grep -q "$lib"; then
-        missing="$missing $lib"
-    fi
-done
+if command -v ldd >/dev/null 2>&1; then
+    missing="$(ldd "$BIN" 2>/dev/null | awk '/not found/ {print $1}' | sort -u | tr '\n' ' ')"
+else
+    for lib in libwebkit2gtk-4.1.so.0 libgtk-3.so.0; do
+        ldconfig -p 2>/dev/null | grep -q "$lib" || missing="$missing$lib "
+    done
+fi
 
-if [ -n "$missing" ]; then
-    echo "YourQL: missing system library/libraries:$missing" >&2
+if [ -n "${missing// /}" ]; then
+    # Tailor the hint to the distro when we can identify it.
+    # shellcheck disable=SC1091
+    . /etc/os-release 2>/dev/null
+    case "${ID:-} ${ID_LIKE:-}" in
+        *debian*|*ubuntu*) hint="sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0" ;;
+        *fedora*)          hint="sudo dnf install gtk3 webkit2gtk4.1" ;;
+        *arch*)            hint="sudo pacman -S gtk3 webkit2gtk-4.1" ;;
+        *suse*)            hint="sudo zypper install gtk3 libwebkit2gtk-4_1-0" ;;
+        *)                 hint="" ;;
+    esac
+
+    echo "YourQL: missing system libraries: $missing" >&2
     echo >&2
     echo "YourQL needs the WebKitGTK 4.1 and GTK 3 runtime for its window." >&2
-    echo "Install them with your package manager, for example:" >&2
-    echo "  Debian/Ubuntu : sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0" >&2
-    echo "  Fedora        : sudo dnf install gtk3 webkit2gtk4.1" >&2
-    echo "  Arch          : sudo pacman -S gtk3 webkit2gtk-4.1" >&2
-    echo "  openSUSE      : sudo zypper install gtk3 libwebkit2gtk-4_1-0" >&2
+    if [ -n "$hint" ]; then
+        echo "Install them with:" >&2
+        echo "  $hint" >&2
+    else
+        echo "Install them with your package manager, for example:" >&2
+        echo "  Debian/Ubuntu : sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0" >&2
+        echo "  Fedora        : sudo dnf install gtk3 webkit2gtk4.1" >&2
+        echo "  Arch          : sudo pacman -S gtk3 webkit2gtk-4.1" >&2
+        echo "  openSUSE      : sudo zypper install gtk3 libwebkit2gtk-4_1-0" >&2
+    fi
     exit 1
 fi
 
-exec "$HERE/usr/bin/yourql" "$@"
+exec "$BIN" "$@"

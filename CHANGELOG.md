@@ -68,9 +68,11 @@ shipped version is the git tag baked into the binary at build time
   an AppDir and must match the library version exactly. WebKitGTK is a
   multi-process *system* component and cannot be bundled. The AppImage now
   ships **only the application** and uses the system GTK3 + WebKitGTK — the
-  standard runtime for a Wails Linux app — and `AppRun` prints an actionable
-  install hint if they are missing. Builds now use `appimagetool` instead of
-  linuxdeploy. Side benefit: the AppImage shrank from ~109 MB to ~38 MB.
+  standard runtime for a Wails Linux app — and `AppRun` asks the dynamic
+  loader which libraries are missing (robust against a stale `ldconfig` cache)
+  and prints a distro-tailored install hint. Builds now use `appimagetool`
+  instead of linuxdeploy. Side benefit: the AppImage shrank from ~109 MB to
+  ~38 MB.
 - **Linux Snowflake "minicore" native library disabled** (build tag
   `minicore_disabled`, matching the macOS build). gosnowflake otherwise spawns
   an async goroutine at package init that extracts and `dlopen()`s
