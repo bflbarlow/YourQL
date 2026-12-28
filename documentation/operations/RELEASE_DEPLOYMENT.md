@@ -435,6 +435,19 @@ Desktop first (`open -a Docker`) and wait until `docker info` succeeds, or the
 build fails with "failed to connect to the docker API". The version is injected
 via ldflags automatically.
 
+> **The AppImage ships the app only — GTK3 and WebKitGTK come from the system.**
+> WebKitGTK is a multi-process, version-locked system component whose helper
+> executables (`WebKitNetworkProcess`, `WebKitWebProcess`, `WebKitGPUProcess`)
+> are launched from a hardcoded absolute path
+> (`/usr/lib/<triplet>/webkit2gtk-4.1/`) and cannot be relocated into an AppDir.
+> Bundling the library without the helpers makes the app abort with **"Unable
+> to spawn a new child process"** on any machine that lacks the package. So the
+> build uses `appimagetool` (packages the AppDir only) rather than
+> `linuxdeploy` (copies the whole library stack), and `scripts/AppDir/AppRun`
+> checks for `libwebkit2gtk-4.1.so.0` + `libgtk-3.so.0` and prints install
+> instructions if they are missing. Runtime requirements:
+> `libgtk-3-0` + `libwebkit2gtk-4.1-0` (Debian/Ubuntu).
+
 > **Gotcha — build tags are mandatory in `Dockerfile.appimage`.** Wails selects
 > its real app only when one of the `dev`/`production`/`bindings` tags is set.
 > A bare `go build` compiles `wails/v2/internal/app/app_default_unix.go` (the
@@ -517,7 +530,9 @@ machine (or VM):
 - [ ] Download the AppImage, `chmod +x`, run it.
 - [ ] It opens the UI — it must **not** print
       `Wails applications will not build without the correct build tags.`
-      (if it does, see "If Something Goes Wrong").
+      (if it does, see "If Something Goes Wrong"). It needs the system
+      `libgtk-3-0` + `libwebkit2gtk-4.1-0`; `AppRun` prints install
+      instructions if they are missing.
 - [ ] About page shows `Version v0.5.0`.
 - [ ] Create a conversation, send a message, get a response.
 
@@ -554,24 +569,38 @@ strings build/bin/YourQL | grep -c "will not build without the correct build tag
 
 ### AppImage fails on older distros with "version `GLIBC_2.38' not found"
 
-The AppImage bundles the **build host's** shared libraries, and the dynamic
-loader resolves versioned `GLIBC_*` symbols against the **target** system's
-glibc. The effective glibc floor of the release is therefore whatever the
-Docker base image ships. Building on `ubuntu:24.04` (glibc 2.39) produced
-libraries requiring `GLIBC_2.38`, which abort at load on Ubuntu 22.04 (2.35),
+The dynamic loader resolves versioned `GLIBC_*` symbols against the **target**
+system's glibc, so the effective glibc floor of the release is whatever the
+binary was compiled against. Building on `ubuntu:24.04` (glibc 2.39) raised
+that floor to `GLIBC_2.38`, which aborts at load on Ubuntu 22.04 (2.35),
 Debian 12 (2.36) and RHEL 9 (2.34).
 
 `Dockerfile.appimage` is pinned to `ubuntu:22.04` (glibc 2.35). It still ships
 `libwebkit2gtk-4.1-dev`, so the `webkit2_41` ABI is unchanged, but the maximum
 required symbol drops to `GLIBC_2.34`. Confirm after a build:
 ```bash
-# max required symbol across the main binary and every bundled lib — expect 2.34
-for f in squashfs-root/usr/bin/yourql squashfs-root/usr/lib/*.so*; do
-  objdump -T "$f" 2>/dev/null | grep -o 'GLIBC_[0-9.]*'
-done | sort -V | tail -1
+# max required symbol of the main binary — expect 2.34
+objdump -T squashfs-root/usr/bin/yourql | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1
 ```
 Do **not** move the base forward (e.g. to 24.04) without re-checking this — it
 silently raises the floor and breaks older-but-supported distros.
+
+### AppImage aborts with "Unable to spawn a new child process (WebKitNetworkProcess)"
+
+WebKitGTK launches its helper executables from a hardcoded absolute path
+(`/usr/lib/<triplet>/webkit2gtk-4.1/`) and the library must match those helpers
+exactly — it cannot be bundled in an AppDir. This appears when the AppImage
+bundles `libwebkit2gtk-4.1.so.0` but not the helpers (i.e. the build used
+`linuxdeploy` / `linuxdeploy-plugin-gtk`).
+
+Fix: do **not** bundle WebKitGTK (or GTK3). `Dockerfile.appimage` uses
+`appimagetool` and ships the app only, relying on the system packages
+(`libgtk-3-0`, `libwebkit2gtk-4.1-0`), with an `AppRun` check that prints the
+install command if they are missing. Confirm no WebKit lib is bundled:
+```bash
+./YourQL-*.AppImage --appimage-extract
+find squashfs-root -name 'libwebkit2gtk*' -o -name 'libgtk-3*'   # expect no output
+```
 
 ### Critical bug discovered after release
 

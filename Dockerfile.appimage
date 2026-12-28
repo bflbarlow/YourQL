@@ -1,10 +1,10 @@
-# Base on Ubuntu 22.04 (glibc 2.35) on purpose. The AppImage bundles the
-# build host's shared libraries, and the dynamic loader resolves versioned
-# GLIBC_* symbols against the *target* system's glibc. Building on 24.04
-# (glibc 2.39) produced libs requiring GLIBC_2.38, which aborts at load time on
-# Ubuntu 22.04 (2.35), Debian 12 (2.36) and RHEL 9 (2.34) with
-# "version `GLIBC_2.38' not found". 22.04 still ships libwebkit2gtk-4.1-dev, so
-# the webkit2_41 ABI is preserved; it lowers the floor to glibc 2.35.
+# Base on Ubuntu 22.04 (glibc 2.35) on purpose. The binary is compiled against
+# this glibc, and the dynamic loader resolves versioned GLIBC_* symbols against
+# the *target* system's glibc, so building on a newer base raises the floor
+# (24.04 = glibc 2.39 required GLIBC_2.38 and aborted at load time on Ubuntu
+# 22.04 (2.35), Debian 12 (2.36) and RHEL 9 (2.34)). 22.04 still ships
+# libwebkit2gtk-4.1-dev, so the webkit2_41 ABI is preserved; the floor is now
+# glibc 2.34.
 FROM ubuntu:22.04
 
 ARG VERSION=dev
@@ -45,26 +45,35 @@ RUN go mod download
 # combinations. The macOS build already disables minicore; match it on Linux.
 RUN CGO_ENABLED=1 go build -tags "desktop,production,webkit2_41,minicore_disabled" -ldflags "-X main.appVersion=${VERSION}" -o yourql .
 
-# linuxdeploy ships as an AppImage whose runtime wrapper is a *static-pie* ELF.
-# Exec'ing it directly fails with "Exec format error" (exit 126) on
-# arm64→amd64 emulated builders (Docker Desktop on Apple Silicon), even though
-# the inner binaries are ordinary statically-linked ELFs. Run the wrapper under
-# qemu-user instead — extraction needs no FUSE either way — and use the
-# extracted AppDir from then on.
-RUN wget -q -O /usr/local/bin/linuxdeploy \
-    https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage && \
-    chmod +x /usr/local/bin/linuxdeploy && \
-    qemu-x86_64-static /usr/local/bin/linuxdeploy --appimage-extract >/dev/null 2>&1 && \
-    mv squashfs-root /opt/linuxdeploy && \
-    chmod +x /opt/linuxdeploy/AppRun && \
-    wget -q -O /usr/local/bin/linuxdeploy-plugin-gtk.sh \
-    https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh && \
-    chmod +x /usr/local/bin/linuxdeploy-plugin-gtk.sh
+# We deliberately do NOT bundle GTK3 or WebKitGTK into the AppImage. WebKitGTK
+# is a multi-process, version-locked *system* component: the UI-process library
+# launches its helper executables (WebKitNetworkProcess, WebKitWebProcess,
+# WebKitGPUProcess) plus an injected bundle from a hardcoded absolute path
+# (/usr/lib/<triplet>/webkit2gtk-4.1/), which cannot be relocated into an
+# AppDir and must match the library exactly. Bundling the library but not the
+# helpers makes the app abort with "Unable to spawn a new child process" on any
+# machine without the package installed. So the AppImage ships the app only and
+# relies on the system's GTK3 + WebKitGTK — standard desktop packages. See
+# scripts/AppDir/AppRun for the runtime dependency check.
+#
+# We therefore use appimagetool (which only packages an AppDir) rather than
+# linuxdeploy (which would copy the whole library stack). appimagetool ships as
+# an AppImage whose runtime wrapper is a *static-pie* ELF; exec'ing it directly
+# fails with "Exec format error" (exit 126) on arm64→amd64 emulated builders
+# (Docker Desktop on Apple Silicon), even though the inner binary is an ordinary
+# statically-linked ELF. Run the wrapper under qemu-user instead — extraction
+# needs no FUSE either way.
+RUN wget -q -O /usr/local/bin/appimagetool \
+    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage && \
+    chmod +x /usr/local/bin/appimagetool && \
+    qemu-x86_64-static /usr/local/bin/appimagetool --appimage-extract >/dev/null 2>&1 && \
+    mv squashfs-root /opt/appimagetool && \
+    chmod +x /opt/appimagetool/AppRun
 
 COPY scripts/AppDir /AppDir
 
 # Git cannot track empty directories — recreate the AppDir skeleton that
-# linuxdeploy requires (usr/bin, icon paths) at build time.
+# appimagetool requires (usr/bin, icon paths) at build time.
 RUN mkdir -p /AppDir/usr/bin \
     /AppDir/usr/share/applications \
     /AppDir/usr/share/icons/hicolor/256x256/apps
@@ -78,7 +87,7 @@ RUN cp /build/yourql /AppDir/usr/bin/yourql && \
         -fill white -font DejaVu-Sans-Bold -pointsize 110 -gravity center -annotate 0 'YQ' \
         /AppDir/usr/share/icons/hicolor/256x256/apps/yourql.png && \
     cd / && \
-    DEPLOY_GTK_VERSION=3 /opt/linuxdeploy/AppRun --appdir AppDir --plugin gtk --output appimage && \
+    ARCH=x86_64 /opt/appimagetool/AppRun AppDir "YourQL-${VERSION}-x86_64.AppImage" && \
     ls -lh *.AppImage
 
 CMD ["bash"]

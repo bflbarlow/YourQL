@@ -8,15 +8,11 @@ echo ""
 echo "[1/5] Installing system dependencies..."
 sudo apt-get update -qq
 
-# Detect Ubuntu version to pick correct WebKit package
-. /etc/os-release 2>/dev/null
-if [ "${VERSION_ID:-0}" \> "24" ] 2>/dev/null || [ "${VERSION_ID:-0}" = "24.04" ]; then
-    WEBKIT_PKG="libwebkit2gtk-4.1-dev"
-    WEBKIT_TAG="webkit2_41"
-else
-    WEBKIT_PKG="libwebkit2gtk-4.0-dev"
-    WEBKIT_TAG=""
-fi
+# Wails' Linux webview backend is WebKitGTK. Use the 4.1 ABI (available on
+# Ubuntu 22.04+, Debian 12+, Fedora 39+, Arch); the AppImage's AppRun checks
+# for libwebkit2gtk-4.1.so.0 at runtime.
+WEBKIT_PKG="libwebkit2gtk-4.1-dev"
+WEBKIT_TAG="webkit2_41"
 
 sudo apt-get install -y -qq build-essential libgtk-3-dev $WEBKIT_PKG imagemagick wget curl
 
@@ -61,22 +57,19 @@ wails build -platform linux/amd64 $WEBKIT_FLAGS -ldflags "-X main.appVersion=$VE
 # ---- 5. Package as AppImage ----
 echo "[5/5] Packaging AppImage..."
 
-# Create AppDir structure
+# The AppImage ships the app only — GTK3 and WebKitGTK come from the system.
+# WebKitGTK cannot be bundled: its helper processes are launched from a
+# hardcoded absolute path and must match the library exactly. See
+# scripts/AppDir/AppRun for the runtime dependency check.
 mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
 
 cp build/bin/YourQL AppDir/usr/bin/yourql
 chmod +x AppDir/usr/bin/yourql
 
-cat > AppDir/usr/share/applications/yourql.desktop << 'EOF'
-[Desktop Entry]
-Name=YourQL
-Comment=Natural language database queries
-Exec=yourql
-Icon=yourql
-Type=Application
-Categories=Development;Database;
-Terminal=false
-EOF
+cp scripts/AppDir/AppRun AppDir/AppRun
+cp scripts/AppDir/usr/share/applications/yourql.desktop AppDir/usr/share/applications/yourql.desktop
+chmod +x AppDir/AppRun
+
 ln -sf usr/share/applications/yourql.desktop AppDir/yourql.desktop
 
 # Generate icon
@@ -86,23 +79,12 @@ convert -size 256x256 xc:'#1a1a1a' \
     AppDir/usr/share/icons/hicolor/256x256/apps/yourql.png
 ln -sf usr/share/icons/hicolor/256x256/apps/yourql.png AppDir/yourql.png
 
-cat > AppDir/AppRun << 'EOF'
-#!/bin/bash
-HERE="$(dirname "$(readlink -f "$0")")"
-export PATH="$HERE/usr/bin:$PATH"
-export LD_LIBRARY_PATH="$HERE/usr/lib:$LD_LIBRARY_PATH"
-exec "$HERE/usr/bin/yourql" "$@"
-EOF
-chmod +x AppDir/AppRun
-
-# Download and run linuxdeploy
-wget -q -O linuxdeploy.AppImage \
-    https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
-chmod +x linuxdeploy.AppImage
-wget -q https://raw.githubusercontent.com/linuxdeploy/linuxdeploy-plugin-gtk/master/linuxdeploy-plugin-gtk.sh
-chmod +x linuxdeploy-plugin-gtk.sh
-
-./linuxdeploy.AppImage --appdir AppDir --plugin gtk --output appimage
+# appimagetool only packages the AppDir (it does not copy the library stack).
+wget -q -O appimagetool.AppImage \
+    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+chmod +x appimagetool.AppImage
+./appimagetool.AppImage --appimage-extract >/dev/null 2>&1
+ARCH=x86_64 ./squashfs-root/AppRun AppDir "YourQL-${VERSION_TAG}-x86_64.AppImage"
 
 echo ""
 echo "=== Done! ==="

@@ -52,7 +52,7 @@ shipped version is the git tag baked into the binary at build time
   the stub is not.
 - **Linux AppImage required a newer glibc than most distros ship
   (`version `GLIBC_2.38' not found`).** `Dockerfile.appimage` built on
-  `ubuntu:24.04` (glibc 2.39), and the AppImage bundles that host's libraries,
+  `ubuntu:24.04` (glibc 2.39), and the bundle pulled in that host's libraries,
   so the loader demanded `GLIBC_2.38` at startup — aborting on Ubuntu 22.04
   (glibc 2.35), Debian 12 (2.36) and RHEL 9 (2.34). The base is now
   `ubuntu:22.04`, which still provides `libwebkit2gtk-4.1-dev` (so the
@@ -60,6 +60,17 @@ shipped version is the git tag baked into the binary at build time
   `GLIBC_2.34`. Verified with `objdump -T` over the main binary and all
   bundled libraries (max `GLIBC_2.34`), and by running the AppImage end-to-end
   on stock Ubuntu 22.04 (WebKit initialises, SQLite opens, migrations run).
+- **Linux AppImage aborted with "Unable to spawn a new child process
+  (WebKitNetworkProcess)" on machines without WebKitGTK installed.** The
+  AppImage bundled `libwebkit2gtk-4.1.so.0` (via linuxdeploy) but not WebKit's
+  helper executables, which that library launches from a **hardcoded absolute
+  path** (`/usr/lib/<triplet>/webkit2gtk-4.1/`) that cannot be relocated into
+  an AppDir and must match the library version exactly. WebKitGTK is a
+  multi-process *system* component and cannot be bundled. The AppImage now
+  ships **only the application** and uses the system GTK3 + WebKitGTK — the
+  standard runtime for a Wails Linux app — and `AppRun` prints an actionable
+  install hint if they are missing. Builds now use `appimagetool` instead of
+  linuxdeploy. Side benefit: the AppImage shrank from ~109 MB to ~38 MB.
 - **Linux Snowflake "minicore" native library disabled** (build tag
   `minicore_disabled`, matching the macOS build). gosnowflake otherwise spawns
   an async goroutine at package init that extracts and `dlopen()`s

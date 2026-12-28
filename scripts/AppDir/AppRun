@@ -1,5 +1,31 @@
 #!/bin/bash
+# YourQL AppImage launcher.
+#
+# The AppImage ships only the application binary. Wails on Linux uses the
+# system GTK3 + WebKitGTK as its webview backend — WebKitGTK cannot be bundled
+# (its helper processes are launched from a hardcoded absolute path and must
+# match the library exactly). Verify they are present and, if not, print an
+# actionable message instead of a cryptic dynamic-loader error.
 HERE="$(dirname "$(readlink -f "$0")")"
 export PATH="$HERE/usr/bin:$PATH"
-export LD_LIBRARY_PATH="$HERE/usr/lib:$LD_LIBRARY_PATH"
+
+missing=""
+for lib in libwebkit2gtk-4.1.so.0 libgtk-3.so.0; do
+    if ! ldconfig -p 2>/dev/null | grep -q "$lib"; then
+        missing="$missing $lib"
+    fi
+done
+
+if [ -n "$missing" ]; then
+    echo "YourQL: missing system library/libraries:$missing" >&2
+    echo >&2
+    echo "YourQL needs the WebKitGTK 4.1 and GTK 3 runtime for its window." >&2
+    echo "Install them with your package manager, for example:" >&2
+    echo "  Debian/Ubuntu : sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0" >&2
+    echo "  Fedora        : sudo dnf install gtk3 webkit2gtk4.1" >&2
+    echo "  Arch          : sudo pacman -S gtk3 webkit2gtk-4.1" >&2
+    echo "  openSUSE      : sudo zypper install gtk3 libwebkit2gtk-4_1-0" >&2
+    exit 1
+fi
+
 exec "$HERE/usr/bin/yourql" "$@"
